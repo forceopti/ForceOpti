@@ -1,0 +1,387 @@
+use std::collections::HashMap;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use serde::Deserialize;
+
+use crate::baseline;
+use crate::models::{CommandResult, TweakDefinition, TweakKind, TweakWithStatus};
+use crate::powershell;
+
+const TWEAKS_JSON: &str = include_str!("../resources/tweaks.json");
+
+#[derive(Debug, Deserialize)]
+struct BatchCheckItem {
+    id: String,
+    enabled: bool,
+    ok: bool,
+    error: Option<String>,
+}
+
+pub fn load_tweaks() -> Result<Vec<TweakDefinition>, String> {
+    serde_json::from_str(TWEAKS_JSON)
+        .map_err(|err| format!("Ошибка разбора встроенной базы tweaks.json: {err}"))
+}
+
+fn build_batch_check_script(tweaks: &[TweakDefinition]) -> String {
+    let mut script = String::from(
+        r#"function Test-CheckBlock {
+  param([string]$IdB64, [string]$CmdB64)
+  $id = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($IdB64))
+  try {
+    $cmdText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($CmdB64))
+    $sb = [ScriptBlock]::Create($cmdText)
+    $raw = @(& $sb)
+    $val = if ($raw.Count -eq 0) { $null } elseif ($raw.Count -eq 1) { $raw[0] } else { $raw[-1] }
+    $enabled = $false
+    if ($val -is [bool]) {
+      $enabled = $val
+    } elseif ($val -is [uint64]) {
+      $enabled = ($val -eq [uint64]1)
+    } elseif ($val -is [byte] -or $val -is [int16] -or $val -is [uint16] -or $val -is [int32] -or $val -is [uint32] -or $val -is [int64]) {
+      $enabled = ([int64]$val -eq 1)
+    } elseif ($val -is [string]) {
+      $trimmed = $val.Trim().ToLowerInvariant()
+      $enabled = ($trimmed -eq 'true' -or $trimmed -eq '1')
+    }
+    return [pscustomobject]@{ id = $id; enabled = [bool]$enabled; ok = $true; error = $null }
+  } catch {
+    return [pscustomobject]@{ id = $id; enabled = $false; ok = $false; error = $_.Exception.Message }
+  }
+}
+$results = @(
+"#,
+    );
+
+    for tweak in tweaks {
+        let id_b64 = STANDARD.encode(tweak.id.as_bytes());
+        let cmd_b64 = STANDARD.encode(tweak.check_cmd.as_bytes());
+        script.push_str(&format!("  (Test-CheckBlock '{id_b64}' '{cmd_b64}')\n"));
+    }
+
+    script.push_str(")\nConvertTo-Json -InputObject @($results) -Compress -Depth 3\n");
+    script
+}
+
+pub fn get_tweaks_with_status() -> Result<Vec<TweakWithStatus>, String> {
+    get_tweaks_with_status_inner(false)
+}
+
+pub fn refresh_baseline_with_status() -> Result<Vec<TweakWithStatus>, String> {
+    get_tweaks_with_status_inner(true)
+}
+
+fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakWithStatus>, String> {
+    let definitions = load_tweaks()?;
+    let toggle_defs: Vec<&TweakDefinition> = definitions
+        .iter()
+        .filter(|t| t.kind == TweakKind::Toggle)
+        .collect();
+
+    let mut status_map: HashMap<String, BatchCheckItem> = HashMap::new();
+    let mut batch_error: Option<String> = None;
+
+    if !toggle_defs.is_empty() {
+        let toggle_owned: Vec<TweakDefinition> = toggle_defs.into_iter().cloned().collect();
+        let script = build_batch_check_script(&toggle_owned);
+
+        match powershell::run_powershell_raw(&script) {
+            Ok(json_output) => match serde_json::from_str::<Vec<BatchCheckItem>>(&json_output) {
+                Ok(items) => {
+                    status_map = items
+                        .into_iter()
+                        .map(|item| (item.id.clone(), item))
+                        .collect();
+                }
+                Err(err) => {
+                    batch_error = Some(format!(
+                        "Не удалось разобрать ответ проверки статусов: {err}"
+                    ));
+                }
+            },
+            Err(err) => {
+                batch_error = Some(err);
+            }
+        }
+    }
+
+    if let Some(err) = batch_error {
+        let existing_store = baseline::load_baseline();
+        return Ok(definitions
+            .into_iter()
+            .map(|tweak| {
+                let is_pre_existing = existing_store
+                    .as_ref()
+                    .is_some_and(|s| s.pre_existing_ids.contains(&tweak.id));
+                let applied_by_app = existing_store
+                    .as_ref()
+                    .is_some_and(|s| s.applied_by_app_ids.contains(&tweak.id));
+
+                if tweak.kind == TweakKind::Action {
+                    TweakWithStatus {
+                        tweak,
+                        enabled: false,
+                        status_checked: true,
+                        status_error: None,
+                        is_pre_existing: false,
+                        applied_by_app: false,
+                    }
+                } else {
+                    TweakWithStatus {
+                        tweak,
+                        enabled: false,
+                        status_checked: false,
+                        status_error: Some(err.clone()),
+                        is_pre_existing,
+                        applied_by_app,
+                    }
+                }
+            })
+            .collect());
+    }
+
+    let enabled_toggle_ids: Vec<String> = definitions
+        .iter()
+        .filter(|t| t.kind == TweakKind::Toggle)
+        .filter(|t| status_map.get(&t.id).is_some_and(|s| s.ok && s.enabled))
+        .map(|t| t.id.clone())
+        .collect();
+
+    let baseline_store = baseline::sync_baseline_with_scan(&enabled_toggle_ids, force_reset_baseline);
+
+    Ok(definitions
+        .into_iter()
+        .map(|tweak| {
+            if tweak.kind == TweakKind::Action {
+                return TweakWithStatus {
+                    tweak,
+                    enabled: false,
+                    status_checked: true,
+                    status_error: None,
+                    is_pre_existing: false,
+                    applied_by_app: false,
+                };
+            }
+
+            let is_pre_existing = baseline_store.pre_existing_ids.contains(&tweak.id);
+            let applied_by_app = baseline_store.applied_by_app_ids.contains(&tweak.id);
+
+            if let Some(status) = status_map.remove(&tweak.id) {
+                TweakWithStatus {
+                    tweak,
+                    enabled: status.enabled,
+                    status_checked: status.ok,
+                    status_error: if status.ok { None } else { status.error },
+                    is_pre_existing,
+                    applied_by_app,
+                }
+            } else {
+                TweakWithStatus {
+                    tweak,
+                    enabled: false,
+                    status_checked: false,
+                    status_error: Some("Статус твика не возвращён PowerShell.".to_string()),
+                    is_pre_existing,
+                    applied_by_app,
+                }
+            }
+        })
+        .collect())
+}
+
+fn not_found_result(id: &str) -> CommandResult {
+    CommandResult {
+        success: false,
+        stdout: String::new(),
+        stderr: format!("Твик с идентификатором '{id}' не найден"),
+        executed_cmd: String::new(),
+    }
+}
+
+pub fn apply_tweak_by_id(id: &str) -> CommandResult {
+    let tweaks = match load_tweaks() {
+        Ok(list) => list,
+        Err(err) => {
+            return CommandResult {
+                success: false,
+                stdout: String::new(),
+                stderr: err,
+                executed_cmd: String::new(),
+            };
+        }
+    };
+
+    let Some(tweak) = tweaks.into_iter().find(|t| t.id == id) else {
+        return not_found_result(id);
+    };
+
+    let result = powershell::run_powershell(&tweak.apply_cmd);
+    if result.success && tweak.kind == TweakKind::Toggle {
+        baseline::mark_applied_by_app(&tweak.id);
+    }
+    result
+}
+
+pub fn revert_tweak_by_id(id: &str) -> CommandResult {
+    let tweaks = match load_tweaks() {
+        Ok(list) => list,
+        Err(err) => {
+            return CommandResult {
+                success: false,
+                stdout: String::new(),
+                stderr: err,
+                executed_cmd: String::new(),
+            };
+        }
+    };
+
+    let Some(tweak) = tweaks.into_iter().find(|t| t.id == id) else {
+        return not_found_result(id);
+    };
+
+    if tweak.kind == TweakKind::Action {
+        return CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: "Разовое действие не поддерживает откат.".to_string(),
+            executed_cmd: String::new(),
+        };
+    }
+
+    let result = powershell::run_powershell(&tweak.revert_cmd);
+    if result.success {
+        baseline::unmark_applied_by_app(&tweak.id);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::load_tweaks;
+    use crate::models::{TweakCategory, TweakKind};
+
+    #[test]
+    fn tweaks_json_is_valid_and_complete() {
+        let tweaks = load_tweaks().expect("tweaks.json must parse cleanly");
+        assert!(
+            tweaks.len() >= 29,
+            "expected at least 29 tweaks, got {}",
+            tweaks.len()
+        );
+        assert_eq!(tweaks.len(), 29, "expected exactly 29 tweaks");
+
+        let mut ids = HashSet::new();
+        let mut has_power = false;
+        let mut has_system = false;
+        let mut has_gaming = false;
+        let mut has_network = false;
+        let mut has_cleanup = false;
+
+        let action_ids: HashSet<&str> = [
+            "cleanup_temp_and_dx_cache",
+            "cleanup_gpu_shader_cache",
+            "network_flush_dns",
+        ]
+        .into_iter()
+        .collect();
+
+        for tweak in &tweaks {
+            assert!(!tweak.id.trim().is_empty(), "tweak id must be non-empty");
+            assert!(ids.insert(&tweak.id), "duplicate tweak id: {}", tweak.id);
+            assert!(
+                !tweak.title.trim().is_empty(),
+                "empty title for {}",
+                tweak.id
+            );
+            assert!(
+                !tweak.description.trim().is_empty(),
+                "empty description for {}",
+                tweak.id
+            );
+            assert!(
+                !tweak.apply_cmd.trim().is_empty(),
+                "empty apply_cmd for {}",
+                tweak.id
+            );
+
+            if tweak.kind == TweakKind::Toggle {
+                assert!(
+                    !tweak.revert_cmd.trim().is_empty(),
+                    "empty revert_cmd for toggle {}",
+                    tweak.id
+                );
+                assert!(
+                    !tweak.check_cmd.trim().is_empty(),
+                    "empty check_cmd for toggle {}",
+                    tweak.id
+                );
+            }
+
+            match tweak.category {
+                TweakCategory::Power => has_power = true,
+                TweakCategory::System => has_system = true,
+                TweakCategory::Gaming => has_gaming = true,
+                TweakCategory::Network => has_network = true,
+                TweakCategory::Cleanup => has_cleanup = true,
+            }
+
+            if action_ids.contains(tweak.id.as_str()) {
+                assert_eq!(
+                    tweak.kind,
+                    TweakKind::Action,
+                    "tweak {} must be action",
+                    tweak.id
+                );
+            } else {
+                assert_eq!(
+                    tweak.kind,
+                    TweakKind::Toggle,
+                    "tweak {} must be toggle",
+                    tweak.id
+                );
+            }
+        }
+
+        assert!(has_power, "Power category missing");
+        assert!(has_system, "System category missing");
+        assert!(has_gaming, "Gaming category missing");
+        assert!(has_network, "Network category missing");
+        assert!(has_cleanup, "Cleanup category missing");
+
+        #[cfg(windows)]
+        {
+            use base64::engine::general_purpose::STANDARD;
+            use base64::Engine;
+
+            for chunk in tweaks.chunks(6) {
+                let mut script = String::from(
+                    "$errors = @()\nfunction Test-PsSyntax {\n  param([string]$Label, [string]$B64)\n  $code = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($B64))\n  $tokens = $null\n  $parseErrors = $null\n  [void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$parseErrors)\n  if ($parseErrors -and $parseErrors.Count -gt 0) {\n    foreach ($pe in $parseErrors) { $script:errors += \"${Label}: $($pe.Message)\" }\n  }\n}\n",
+                );
+
+                for tweak in chunk {
+                    for (field, cmd) in [
+                        ("apply_cmd", &tweak.apply_cmd),
+                        ("revert_cmd", &tweak.revert_cmd),
+                        ("check_cmd", &tweak.check_cmd),
+                    ] {
+                        if !cmd.trim().is_empty() {
+                            let label = format!("{}.{}", tweak.id, field);
+                            let b64 = STANDARD.encode(cmd.as_bytes());
+                            script.push_str(&format!("Test-PsSyntax '{label}' '{b64}'\n"));
+                        }
+                    }
+                }
+
+                script.push_str(
+                    "if ($errors.Count -gt 0) { Write-Error ($errors -join \"`n\") } else { Write-Output 'ALL_SYNTAX_OK' }\n",
+                );
+
+                let out = crate::powershell::run_powershell_raw(&script)
+                    .expect("PowerShell 5.1 syntax validation failed");
+                assert_eq!(out.trim(), "ALL_SYNTAX_OK");
+            }
+        }
+    }
+}

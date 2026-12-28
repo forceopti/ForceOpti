@@ -1,0 +1,160 @@
+mod baseline;
+mod cleaner;
+mod models;
+mod powershell;
+mod system;
+mod tweaks;
+
+use tauri::{AppHandle, State};
+
+use crate::models::{
+    AiConfig, AiConnectionTestResult, AiProviderPreset, AnalyzeProcessesResult, CleanerMode,
+    CommandResult, KillProcessesResult, SystemStats, TweakWithStatus,
+};
+use crate::system::AppState;
+
+#[tauri::command]
+fn get_system_stats(state: State<'_, AppState>) -> SystemStats {
+    system::collect_stats(&state)
+}
+
+#[tauri::command]
+async fn get_tweaks() -> Result<Vec<TweakWithStatus>, String> {
+    tauri::async_runtime::spawn_blocking(tweaks::get_tweaks_with_status)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_tweaks: {err}"))?
+}
+
+#[tauri::command]
+async fn apply_tweak(id: String) -> CommandResult {
+    match tauri::async_runtime::spawn_blocking(move || tweaks::apply_tweak_by_id(&id)).await {
+        Ok(result) => result,
+        Err(err) => CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: format!("Ошибка фоновой задачи apply_tweak: {err}"),
+            executed_cmd: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
+async fn revert_tweak(id: String) -> CommandResult {
+    match tauri::async_runtime::spawn_blocking(move || tweaks::revert_tweak_by_id(&id)).await {
+        Ok(result) => result,
+        Err(err) => CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: format!("Ошибка фоновой задачи revert_tweak: {err}"),
+            executed_cmd: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
+async fn create_restore_point(
+    state: State<'_, AppState>,
+    label: String,
+) -> Result<CommandResult, String> {
+    let is_admin = state.is_admin;
+    tauri::async_runtime::spawn_blocking(move || {
+        system::create_system_restore_point(is_admin, &label)
+    })
+    .await
+    .map_err(|err| format!("Ошибка фоновой задачи create_restore_point: {err}"))
+}
+
+#[tauri::command]
+fn restart_as_admin(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if state.is_admin {
+        return Ok(());
+    }
+    system::launch_elevated_self()?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn rescan_system() -> Result<Vec<TweakWithStatus>, String> {
+    tauri::async_runtime::spawn_blocking(tweaks::get_tweaks_with_status)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи rescan_system: {err}"))?
+}
+
+#[tauri::command]
+async fn refresh_baseline() -> Result<Vec<TweakWithStatus>, String> {
+    tauri::async_runtime::spawn_blocking(tweaks::refresh_baseline_with_status)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи refresh_baseline: {err}"))?
+}
+
+#[tauri::command]
+fn get_ai_config() -> Result<AiConfig, String> {
+    Ok(cleaner::load_ai_config())
+}
+
+#[tauri::command]
+fn save_ai_config(config: AiConfig) -> Result<(), String> {
+    cleaner::save_ai_config(&config)
+}
+
+#[tauri::command]
+async fn analyze_processes(mode: CleanerMode) -> Result<AnalyzeProcessesResult, String> {
+    cleaner::analyze_processes(mode).await
+}
+
+#[tauri::command]
+async fn kill_selected_processes(names: Vec<String>) -> Result<KillProcessesResult, String> {
+    tauri::async_runtime::spawn_blocking(move || cleaner::kill_selected_processes(names))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи kill_selected_processes: {err}"))
+}
+
+#[tauri::command]
+fn get_ai_providers() -> Vec<AiProviderPreset> {
+    cleaner::get_ai_providers()
+}
+
+#[tauri::command]
+async fn test_ai_connection(config: AiConfig) -> AiConnectionTestResult {
+    cleaner::test_ai_connection(config).await
+}
+
+#[tauri::command]
+async fn fetch_provider_models(
+    config: AiConfig,
+    only_free: bool,
+) -> Result<Vec<String>, String> {
+    cleaner::fetch_provider_models(config, only_free).await
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    system::open_external_url(&url)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::new())
+        .invoke_handler(tauri::generate_handler![
+            get_system_stats,
+            get_tweaks,
+            apply_tweak,
+            revert_tweak,
+            create_restore_point,
+            restart_as_admin,
+            rescan_system,
+            refresh_baseline,
+            get_ai_config,
+            save_ai_config,
+            get_ai_providers,
+            test_ai_connection,
+            fetch_provider_models,
+            open_external_url,
+            analyze_processes,
+            kill_selected_processes
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running ForceOpti");
+}
