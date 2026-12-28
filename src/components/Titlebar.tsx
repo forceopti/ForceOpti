@@ -7,9 +7,13 @@ import {
   windowToggleMaximize,
 } from "../lib/tauri";
 
+import type { UiTheme } from "../types/contract";
+
 export interface TitlebarProps {
   isAdmin: boolean;
   restoreBusy: boolean;
+  theme: UiTheme;
+  onChangeTheme: (theme: UiTheme) => void;
   onCreateRestorePoint: () => void;
   onOpenDrawer?: () => void;
   isPreviewMode: boolean;
@@ -18,6 +22,8 @@ export interface TitlebarProps {
 export function Titlebar({
   isAdmin,
   restoreBusy,
+  theme,
+  onChangeTheme,
   onCreateRestorePoint,
   isPreviewMode,
 }: TitlebarProps) {
@@ -51,7 +57,7 @@ export function Titlebar({
   };
 
   return (
-    <header className="h-11 shrink-0 bg-[#09090B] border-b border-[#222226] flex items-center select-none">
+    <header className="fo-surface h-11 shrink-0 bg-[#09090B] border-b border-[#222226] flex items-center select-none">
       <div
         data-tauri-drag-region
         className="flex items-center gap-3 pl-4 pr-3 h-full"
@@ -102,6 +108,40 @@ export function Titlebar({
       <div data-tauri-drag-region className="flex-1 h-full" />
 
       <div className="flex items-center h-full shrink-0">
+        <div
+          role="group"
+          aria-label="Тема интерфейса"
+          title="Liquid Glass использует blur/DWM и чуть больше нагружает GPU по сравнению с Matte"
+          className="h-7 p-0.5 mr-2 rounded-[6px] border border-[#222226] bg-[#111113] inline-flex items-center gap-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => onChangeTheme("matte")}
+            aria-pressed={theme === "matte"}
+            className={[
+              "h-6 px-2 rounded-[4px] font-mono text-[11px] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              theme === "matte"
+                ? "bg-[#18181B] text-[#EDEDED] border border-[#303036]"
+                : "text-[#71717A] hover:text-[#EDEDED] border border-transparent",
+            ].join(" ")}
+          >
+            Matte
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTheme("glass")}
+            aria-pressed={theme === "glass"}
+            className={[
+              "h-6 px-2 rounded-[4px] font-mono text-[11px] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              theme === "glass"
+                ? "bg-[#18181B] text-[#B8FF00] border border-[#303036]"
+                : "text-[#71717A] hover:text-[#EDEDED] border border-transparent",
+            ].join(" ")}
+          >
+            Glass
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={onCreateRestorePoint}

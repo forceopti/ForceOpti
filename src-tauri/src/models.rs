@@ -40,6 +40,15 @@ pub struct TweakDefinition {
     pub check_cmd: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum VerifyStatus {
+    Verified,
+    Drift,
+    PreExisting,
+    Inactive,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TweakWithStatus {
     #[serde(flatten)]
@@ -49,6 +58,7 @@ pub struct TweakWithStatus {
     pub status_error: Option<String>,
     pub is_pre_existing: bool,
     pub applied_by_app: bool,
+    pub verify_status: VerifyStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -154,4 +164,131 @@ pub struct CommandResult {
     pub stdout: String,
     pub stderr: String,
     pub executed_cmd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CpuInfo {
+    pub name: String,
+    pub physical_cores: u32,
+    pub logical_threads: u32,
+    pub base_clock_mhz: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GpuInfo {
+    pub name: String,
+    pub driver_version: String,
+    pub vram_gb: f32,
+    pub vram_source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RamInfo {
+    pub total_gb: f32,
+    pub slots_used: u32,
+    pub slots_total: u32,
+    pub channels_label: String,
+    pub ddr_type: String,
+    pub speed_mts: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BoardInfo {
+    pub manufacturer: String,
+    pub product: String,
+    pub bios_version: String,
+    pub bios_date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiskInfo {
+    pub model: String,
+    pub media_type: String,
+    pub total_gb: f32,
+    pub free_gb: f32,
+    pub drive_letters: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonitorInfo {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OsInfo {
+    pub caption: String,
+    pub display_version: String,
+    pub build_number: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HardwareSpecs {
+    pub collected_at: String,
+    pub device_type: String,
+    pub on_battery: bool,
+    pub cpu: CpuInfo,
+    pub gpus: Vec<GpuInfo>,
+    pub ram: RamInfo,
+    pub board: BoardInfo,
+    pub disks: Vec<DiskInfo>,
+    pub monitors: Vec<MonitorInfo>,
+    pub os: OsInfo,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerPlanGoal {
+    Esports,
+    BalancedGaming,
+    QuietCool,
+    BatterySaver,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PowerPlanSettingChange {
+    pub key: String,
+    pub title_ru: String,
+    pub subgroup_guid: String,
+    pub setting_guid: String,
+    pub ac_or_dc: String,
+    pub unit: String,
+    pub current_value: Option<u32>,
+    pub current_display: String,
+    pub proposed_value: u32,
+    pub proposed_display: String,
+    pub reason_ru: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiPowerPlanProposal {
+    pub goal: PowerPlanGoal,
+    pub plan_name: String,
+    pub summary_ru: String,
+    pub active_scheme_guid: String,
+    pub changes: Vec<PowerPlanSettingChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PowerPlanState {
+    pub previous_scheme_guid: String,
+    pub created_scheme_guid: String,
+    pub plan_name: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UiTheme {
+    #[default]
+    Matte,
+    Glass,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UiPrefs {
+    #[serde(default)]
+    pub theme: UiTheme,
 }

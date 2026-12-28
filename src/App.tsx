@@ -4,43 +4,57 @@ import { CleanerView } from "./components/CleanerView";
 import { ConsoleView } from "./components/ConsoleView";
 import { DashboardView } from "./components/DashboardView";
 import { Sidebar } from "./components/Sidebar";
+import { SystemView } from "./components/SystemView";
 import type { TelemetrySample } from "./components/TelemetryChart";
 import { Titlebar } from "./components/Titlebar";
 import { TweaksView } from "./components/TweaksView";
 import {
   analyzeProcesses,
+  applyAiPowerPlan,
   applyTweak,
   createRestorePoint,
   fetchProviderModels,
   getAiConfig,
+  getAiPowerPlanState,
   getAiProviders,
+  getHardwareSpecs,
   getSystemStats,
   getTweaks,
+  getUiPrefs,
   isTauriRuntime,
   killSelectedProcesses,
   openExternalUrl,
+  proposeAiPowerPlan,
   refreshBaseline,
   rescanSystem,
   restartAsAdmin,
+  revertAiPowerPlan,
   revertTweak,
   saveAiConfig,
+  saveUiPrefs,
   testAiConnection,
+  verifyTweaks,
 } from "./lib/tauri";
 import type {
   ActionTweakResult,
   AiConfig,
   AiConnectionTestResult,
+  AiPowerPlanProposal,
   AiProviderPreset,
   AnalyzeProcessesResult,
   CleanerMode,
   CommandResult,
   ConsoleLogEntry,
   ConsoleLogLevel,
+  HardwareSpecs,
   KillProcessesResult,
   NavTab,
+  PowerPlanGoal,
+  PowerPlanState,
   PresetProgress,
   SystemStats,
   TweakWithStatus,
+  UiTheme,
 } from "./types/contract";
 
 const MAX_HISTORY = 60;
@@ -122,6 +136,18 @@ export default function App() {
   const [selectedProcessNames, setSelectedProcessNames] = useState<Set<string>>(
     () => new Set()
   );
+  const [theme, setTheme] = useState<UiTheme>("matte");
+  const [hardware, setHardware] = useState<HardwareSpecs | null>(null);
+  const [hardwareLoading, setHardwareLoading] = useState(false);
+  const [hardwareError, setHardwareError] = useState<string | null>(null);
+  const [tweaksVerifying, setTweaksVerifying] = useState(false);
+  const [powerPlanState, setPowerPlanState] = useState<PowerPlanState | null>(
+    null
+  );
+  const [powerPlanProposal, setPowerPlanProposal] =
+    useState<AiPowerPlanProposal | null>(null);
+  const [powerPlanBusy, setPowerPlanBusy] = useState(false);
+  const [powerPlanError, setPowerPlanError] = useState<string | null>(null);
   const [logs, setLogs] = useState<ConsoleLogEntry[]>([]);
   const [unreadError, setUnreadError] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -271,6 +297,17 @@ export default function App() {
   }, [loadTweaks]);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    void getUiPrefs()
+      .then((prefs) => {
+        if (mountedRef.current) {
+          setTheme(prefs.theme);
+        }
+      })
+      .catch(() => {});
     void getAiProviders()
       .then((list) => {
         if (mountedRef.current) {
@@ -285,6 +322,30 @@ export default function App() {
         }
       })
       .catch(() => {});
+    void getAiPowerPlanState()
+      .then((st) => {
+        if (mountedRef.current) {
+          setPowerPlanState(st);
+        }
+      })
+      .catch(() => {});
+    setHardwareLoading(true);
+    void getHardwareSpecs(false)
+      .then((specs) => {
+        if (mountedRef.current) {
+          setHardware(specs);
+        }
+      })
+      .catch((error) => {
+        if (mountedRef.current) {
+          setHardwareError(toErrorMessage(error));
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) {
+          setHardwareLoading(false);
+        }
+      });
   }, []);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
@@ -931,16 +992,240 @@ export default function App() {
     setUnreadError(false);
   }, []);
 
+  const handleChangeTheme = useCallback(
+    (nextTheme: UiTheme) => {
+      setTheme(nextTheme);
+      void saveUiPrefs({ theme: nextTheme }).catch((error) => {
+        showToast(false, toErrorMessage(error));
+      });
+    },
+    [showToast]
+  );
+
+  const handleRefreshHardware = useCallback(async () => {
+    if (hardwareLoading) return;
+    setHardwareLoading(true);
+    setHardwareError(null);
+    const start = performance.now();
+    try {
+      const specs = await getHardwareSpecs(true);
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        setHardware(specs);
+        appendLog("Паспорт железа", durationMs, {
+          success: true,
+          stdout: `${specs.device_type} · ${specs.cpu.name} · ${specs.ram.total_gb.toFixed(1)} GB`,
+          stderr: "",
+          executed_cmd: "get_hardware_specs(force_refresh=true)",
+        });
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        setHardwareError(msg);
+        appendLog("Паспорт железа", durationMs, {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "get_hardware_specs(force_refresh=true)",
+        });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setHardwareLoading(false);
+      }
+    }
+  }, [appendLog, hardwareLoading]);
+
+  const handleVerifyTweaks = useCallback(async () => {
+    if (tweaksVerifying || tweaksLoading || presetRunningRef.current) return;
+    setTweaksVerifying(true);
+    const start = performance.now();
+    try {
+      const data = await verifyTweaks();
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        setTweaks(data);
+        const toggles = data.filter((t) => t.kind === "toggle");
+        const verifiedCount = toggles.filter(
+          (t) => t.verify_status === "VERIFIED"
+        ).length;
+        const driftCount = toggles.filter(
+          (t) => t.verify_status === "DRIFT"
+        ).length;
+        const preCount = toggles.filter(
+          (t) => t.verify_status === "PRE_EXISTING"
+        ).length;
+        const summary = `VERIFIED: ${verifiedCount}, DRIFT: ${driftCount}, PRE-EXISTING: ${preCount}`;
+        appendLog(
+          "Аудит твиков (Verify)",
+          durationMs,
+          {
+            success: driftCount === 0,
+            stdout: summary,
+            stderr:
+              driftCount > 0
+                ? `Обнаружен дрейф настроек в системе: ${driftCount}`
+                : "",
+            executed_cmd: "verify_tweaks",
+          },
+          driftCount > 0 ? "warn" : "ok"
+        );
+        showToast(
+          driftCount === 0,
+          driftCount > 0
+            ? `Verify: обнаружен дрейф (${driftCount})`
+            : `Verify: проверено (${verifiedCount} активно)`
+        );
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        appendLog("Аудит твиков (Verify)", durationMs, {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "verify_tweaks",
+        });
+        showToast(false, "Не удалось выполнить Verify");
+      }
+    } finally {
+      if (mountedRef.current) {
+        setTweaksVerifying(false);
+      }
+    }
+  }, [appendLog, showToast, tweaksLoading, tweaksVerifying]);
+
+  const handleProposePowerPlan = useCallback(
+    async (goal: PowerPlanGoal, comment: string) => {
+      if (powerPlanBusy) return;
+      setPowerPlanBusy(true);
+      setPowerPlanError(null);
+      const start = performance.now();
+      try {
+        const proposal = await proposeAiPowerPlan(goal, comment);
+        const durationMs = performance.now() - start;
+        if (mountedRef.current) {
+          setPowerPlanProposal(proposal);
+          appendLog(`AI Power Plan (${goal})`, durationMs, {
+            success: true,
+            stdout: `${proposal.plan_name} · параметров: ${proposal.changes.length}`,
+            stderr: "",
+            executed_cmd: `propose_ai_power_plan(${goal})`,
+          });
+        }
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        const msg = toErrorMessage(error);
+        if (mountedRef.current) {
+          setPowerPlanError(msg);
+          appendLog(`AI Power Plan (${goal})`, durationMs, {
+            success: false,
+            stdout: "",
+            stderr: msg,
+            executed_cmd: `propose_ai_power_plan(${goal})`,
+          });
+        }
+      } finally {
+        if (mountedRef.current) {
+          setPowerPlanBusy(false);
+        }
+      }
+    },
+    [appendLog, powerPlanBusy]
+  );
+
+  const handleApplyPowerPlan = useCallback(
+    async (proposal: AiPowerPlanProposal) => {
+      if (powerPlanBusy) return;
+      setPowerPlanBusy(true);
+      setPowerPlanError(null);
+      const start = performance.now();
+      try {
+        const res = await applyAiPowerPlan(proposal);
+        const durationMs = performance.now() - start;
+        appendLog(`Применение схемы: ${proposal.plan_name}`, durationMs, res);
+        if (res.success && mountedRef.current) {
+          setPowerPlanProposal(null);
+          const updatedState = await getAiPowerPlanState();
+          if (mountedRef.current) {
+            setPowerPlanState(updatedState);
+          }
+          showToast(true, `Активирована схема ${proposal.plan_name}`);
+        } else if (mountedRef.current) {
+          setPowerPlanError(res.stderr || "Не удалось применить схему питания");
+          showToast(false, "Ошибка применения схемы питания");
+        }
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        const msg = toErrorMessage(error);
+        if (mountedRef.current) {
+          setPowerPlanError(msg);
+          appendLog(`Применение схемы: ${proposal.plan_name}`, durationMs, {
+            success: false,
+            stdout: "",
+            stderr: msg,
+            executed_cmd: "apply_ai_power_plan",
+          });
+        }
+      } finally {
+        if (mountedRef.current) {
+          setPowerPlanBusy(false);
+        }
+      }
+    },
+    [appendLog, powerPlanBusy, showToast]
+  );
+
+  const handleRevertPowerPlan = useCallback(async () => {
+    if (powerPlanBusy) return;
+    setPowerPlanBusy(true);
+    setPowerPlanError(null);
+    const start = performance.now();
+    try {
+      const res = await revertAiPowerPlan();
+      const durationMs = performance.now() - start;
+      appendLog("Откат схемы AI Power Plan", durationMs, res);
+      if (res.success && mountedRef.current) {
+        setPowerPlanState(null);
+        showToast(true, "Прежняя схема питания восстановлена");
+      } else if (mountedRef.current) {
+        setPowerPlanError(res.stderr || "Не удалось откатить схему питания");
+        showToast(false, "Ошибка отката схемы питания");
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        setPowerPlanError(msg);
+        appendLog("Откат схемы AI Power Plan", durationMs, {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "revert_ai_power_plan",
+        });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPowerPlanBusy(false);
+      }
+    }
+  }, [appendLog, powerPlanBusy, showToast]);
+
   const toggleTweaks = tweaks.filter((t) => t.kind === "toggle");
   const appliedCount = toggleTweaks.filter((t) => t.enabled).length;
   const lastLog = logs.length > 0 ? logs[0] : null;
   const showDrawerBar = activeTab !== "console";
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-[#09090B] text-[#EDEDED] flex flex-col">
+    <div className="fo-app-shell h-screen w-screen overflow-hidden bg-[#09090B] text-[#EDEDED] flex flex-col">
       <Titlebar
         isAdmin={stats.is_admin}
         restoreBusy={restoreBusy}
+        theme={theme}
+        onChangeTheme={handleChangeTheme}
         onCreateRestorePoint={() => void handleCreateRestorePoint()}
         onOpenDrawer={() => setDrawerOpen(true)}
         isPreviewMode={previewMode}
@@ -980,12 +1265,35 @@ export default function App() {
               />
             ) : null}
 
+            {activeTab === "system" ? (
+              <SystemView
+                specs={hardware}
+                specsLoading={hardwareLoading}
+                specsError={hardwareError}
+                onRefreshSpecs={() => void handleRefreshHardware()}
+                powerPlanState={powerPlanState}
+                powerPlanProposal={powerPlanProposal}
+                powerPlanBusy={powerPlanBusy}
+                powerPlanError={powerPlanError}
+                onProposePowerPlan={(goal, comment) =>
+                  void handleProposePowerPlan(goal, comment)
+                }
+                onApplyPowerPlan={(proposal) =>
+                  void handleApplyPowerPlan(proposal)
+                }
+                onRevertPowerPlan={() => void handleRevertPowerPlan()}
+                onDiscardProposal={() => setPowerPlanProposal(null)}
+              />
+            ) : null}
+
             {activeTab === "tweaks" ? (
               <TweaksView
                 tweaks={tweaks}
                 loading={tweaksLoading}
+                verifying={tweaksVerifying}
                 busyIds={busyTweakIds}
                 isAdmin={stats.is_admin}
+                hardware={hardware}
                 actionResults={actionResults}
                 presetProgress={presetProgress}
                 onToggleTweak={(tweak) => void handleToggleTweak(tweak)}
@@ -993,6 +1301,7 @@ export default function App() {
                 onApplySafePreset={() => void handleApplySafePreset()}
                 onRevertAll={() => void handleRevertAll()}
                 onRefresh={() => void loadTweaks()}
+                onVerifyTweaks={() => void handleVerifyTweaks()}
                 onRefreshBaseline={() => void handleRefreshBaseline()}
               />
             ) : null}

@@ -5,7 +5,9 @@ use base64::Engine;
 use serde::Deserialize;
 
 use crate::baseline;
-use crate::models::{CommandResult, TweakDefinition, TweakKind, TweakWithStatus};
+use crate::models::{
+    CommandResult, TweakDefinition, TweakKind, TweakWithStatus, VerifyStatus,
+};
 use crate::powershell;
 
 const TWEAKS_JSON: &str = include_str!("../resources/tweaks.json");
@@ -63,7 +65,37 @@ $results = @(
     script
 }
 
+pub fn classify_verify_status(
+    kind: TweakKind,
+    enabled: bool,
+    status_checked: bool,
+    applied_by_app: bool,
+    is_pre_existing: bool,
+) -> VerifyStatus {
+    if kind == TweakKind::Action || !status_checked {
+        return VerifyStatus::Inactive;
+    }
+    if applied_by_app && enabled {
+        return VerifyStatus::Verified;
+    }
+    if (applied_by_app || is_pre_existing) && !enabled {
+        return VerifyStatus::Drift;
+    }
+    if !applied_by_app && is_pre_existing && enabled {
+        return VerifyStatus::PreExisting;
+    }
+    if enabled {
+        VerifyStatus::Verified
+    } else {
+        VerifyStatus::Inactive
+    }
+}
+
 pub fn get_tweaks_with_status() -> Result<Vec<TweakWithStatus>, String> {
+    get_tweaks_with_status_inner(false)
+}
+
+pub fn verify_tweaks() -> Result<Vec<TweakWithStatus>, String> {
     get_tweaks_with_status_inner(false)
 }
 
@@ -125,6 +157,7 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
                         status_error: None,
                         is_pre_existing: false,
                         applied_by_app: false,
+                        verify_status: VerifyStatus::Inactive,
                     }
                 } else {
                     TweakWithStatus {
@@ -134,6 +167,7 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
                         status_error: Some(err.clone()),
                         is_pre_existing,
                         applied_by_app,
+                        verify_status: VerifyStatus::Inactive,
                     }
                 }
             })
@@ -160,6 +194,7 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
                     status_error: None,
                     is_pre_existing: false,
                     applied_by_app: false,
+                    verify_status: VerifyStatus::Inactive,
                 };
             }
 
@@ -167,6 +202,13 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
             let applied_by_app = baseline_store.applied_by_app_ids.contains(&tweak.id);
 
             if let Some(status) = status_map.remove(&tweak.id) {
+                let verify_status = classify_verify_status(
+                    tweak.kind,
+                    status.enabled,
+                    status.ok,
+                    applied_by_app,
+                    is_pre_existing,
+                );
                 TweakWithStatus {
                     tweak,
                     enabled: status.enabled,
@@ -174,6 +216,7 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
                     status_error: if status.ok { None } else { status.error },
                     is_pre_existing,
                     applied_by_app,
+                    verify_status,
                 }
             } else {
                 TweakWithStatus {
@@ -183,6 +226,7 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
                     status_error: Some("Статус твика не возвращён PowerShell.".to_string()),
                     is_pre_existing,
                     applied_by_app,
+                    verify_status: VerifyStatus::Inactive,
                 }
             }
         })
@@ -259,8 +303,36 @@ pub fn revert_tweak_by_id(id: &str) -> CommandResult {
 mod tests {
     use std::collections::HashSet;
 
-    use super::load_tweaks;
-    use crate::models::{TweakCategory, TweakKind};
+    use super::{classify_verify_status, load_tweaks};
+    use crate::models::{TweakCategory, TweakKind, VerifyStatus};
+
+    #[test]
+    fn verify_status_classification_covers_all_states() {
+        assert_eq!(
+            classify_verify_status(TweakKind::Toggle, true, true, true, false),
+            VerifyStatus::Verified
+        );
+        assert_eq!(
+            classify_verify_status(TweakKind::Toggle, false, true, true, false),
+            VerifyStatus::Drift
+        );
+        assert_eq!(
+            classify_verify_status(TweakKind::Toggle, false, true, false, true),
+            VerifyStatus::Drift
+        );
+        assert_eq!(
+            classify_verify_status(TweakKind::Toggle, true, true, false, true),
+            VerifyStatus::PreExisting
+        );
+        assert_eq!(
+            classify_verify_status(TweakKind::Toggle, false, true, false, false),
+            VerifyStatus::Inactive
+        );
+        assert_eq!(
+            classify_verify_status(TweakKind::Action, true, true, true, false),
+            VerifyStatus::Inactive
+        );
+    }
 
     #[test]
     fn tweaks_json_is_valid_and_complete() {

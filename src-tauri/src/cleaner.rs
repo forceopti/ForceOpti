@@ -538,7 +538,7 @@ fn format_error_chain(err: &(dyn std::error::Error + 'static), api_key: &str) ->
     redact_secret(&parts.join(" -> "), api_key)
 }
 
-fn format_reqwest_error(
+pub(crate) fn format_reqwest_error(
     target_url: &str,
     latency_ms: u64,
     err: &reqwest::Error,
@@ -560,7 +560,7 @@ fn format_reqwest_error(
     )
 }
 
-fn format_http_status_error(
+pub(crate) fn format_http_status_error(
     target_url: &str,
     latency_ms: u64,
     status: reqwest::StatusCode,
@@ -616,7 +616,7 @@ pub fn normalize_model_for_provider(provider_id: &str, base_url: &str, model: &s
     }
 }
 
-fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+pub(crate) fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(timeout_secs))
@@ -626,7 +626,7 @@ fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
         .map_err(|err| format!("Не удалось инициализировать HTTP-клиент: {err}"))
 }
 
-fn apply_headers(
+pub(crate) fn apply_headers(
     mut builder: reqwest::RequestBuilder,
     headers: &[(String, String)],
 ) -> reqwest::RequestBuilder {
@@ -636,7 +636,10 @@ fn apply_headers(
     builder
 }
 
-fn validate_config_for_request(config: AiConfig, require_model: bool) -> Result<AiConfig, String> {
+pub(crate) fn validate_config_for_request(
+    config: AiConfig,
+    require_model: bool,
+) -> Result<AiConfig, String> {
     let hydrated = hydrate_draft_config(config);
     if hydrated.base_url.trim().is_empty() {
         return Err("Не заполнен Base URL в настройках API Config.".to_string());
@@ -791,10 +794,10 @@ fn build_offline_recommendations(groups: &[ProcessGroup]) -> Vec<ProcessRecommen
 }
 
 #[derive(Debug, Deserialize)]
-struct ChatCompletionResponse {
-    choices: Vec<ChatChoice>,
+pub(crate) struct ChatCompletionResponse {
+    pub(crate) choices: Vec<ChatChoice>,
     #[serde(default)]
-    model: Option<String>,
+    pub(crate) model: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -830,13 +833,13 @@ pub fn parse_gemini_native_models(raw_json: &str) -> Result<Vec<String>, String>
 }
 
 #[derive(Debug, Deserialize)]
-struct ChatChoice {
-    message: ChatMessage,
+pub(crate) struct ChatChoice {
+    pub(crate) message: ChatMessage,
 }
 
 #[derive(Debug, Deserialize)]
-struct ChatMessage {
-    content: String,
+pub(crate) struct ChatMessage {
+    pub(crate) content: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -852,7 +855,7 @@ struct RawAiWrapper {
     processes: Vec<RawAiRecommendation>,
 }
 
-fn strip_markdown_fences(raw: &str) -> String {
+pub(crate) fn strip_markdown_fences(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Some(rest) = trimmed.strip_prefix("```") {
         let after_lang = rest

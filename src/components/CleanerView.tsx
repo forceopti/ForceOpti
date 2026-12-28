@@ -737,7 +737,7 @@ export function CleanerView({
         </div>
       ) : null}
 
-      <section className="bg-[#111113] border border-[#222226] rounded-[8px] overflow-hidden">
+      <section className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] overflow-hidden">
         {!analysis ? (
           <div className="px-4 py-10 text-center space-y-2">
             <p className="text-[13px] text-[#A1A1AA]">
@@ -841,7 +841,7 @@ export function CleanerView({
       </section>
 
       {recommendations.length > 0 ? (
-        <footer className="bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex items-center justify-between gap-4">
+        <footer className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex items-center justify-between gap-4">
           <div className="font-mono tabular-nums text-[12px] text-[#EDEDED]">
             Выбрано:{" "}
             <span className="text-[#B8FF00]">{selectedStats.count}</span>

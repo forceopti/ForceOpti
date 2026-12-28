@@ -1,7 +1,8 @@
 export type TweakCategory = "Power" | "System" | "Gaming" | "Network" | "Cleanup";
 export type TweakRisk = "safe" | "moderate";
 export type TweakKind = "toggle" | "action";
-export type NavTab = "dashboard" | "tweaks" | "cleaner" | "console";
+export type NavTab = "dashboard" | "system" | "tweaks" | "cleaner" | "console";
+export type VerifyStatus = "VERIFIED" | "DRIFT" | "PRE_EXISTING" | "INACTIVE";
 
 export interface TweakDefinition {
   id: string;
@@ -22,6 +23,7 @@ export interface TweakWithStatus extends TweakDefinition {
   status_error?: string | null;
   is_pre_existing: boolean;
   applied_by_app: boolean;
+  verify_status: VerifyStatus;
 }
 
 export interface SystemStats {
@@ -116,4 +118,109 @@ export interface KillProcessesResult {
   freed_mb: number;
   freed_label: string;
   log_summary: string;
+}
+
+export interface CpuInfo {
+  name: string;
+  physical_cores: number;
+  logical_threads: number;
+  base_clock_mhz: number;
+}
+
+export interface GpuInfo {
+  name: string;
+  driver_version: string;
+  vram_gb: number;
+  vram_source: string;
+}
+
+export interface RamInfo {
+  total_gb: number;
+  slots_used: number;
+  slots_total: number;
+  channels_label: string;
+  ddr_type: string;
+  speed_mts: number;
+}
+
+export interface BoardInfo {
+  manufacturer: string;
+  product: string;
+  bios_version: string;
+  bios_date: string;
+}
+
+export interface DiskInfo {
+  model: string;
+  media_type: string;
+  total_gb: number;
+  free_gb: number;
+  drive_letters: string;
+}
+
+export interface MonitorInfo {
+  name: string;
+  width: number;
+  height: number;
+  refresh_hz: number;
+}
+
+export interface OsInfo {
+  caption: string;
+  display_version: string;
+  build_number: string;
+}
+
+export interface HardwareSpecs {
+  collected_at: string;
+  device_type: string;
+  on_battery: boolean;
+  cpu: CpuInfo;
+  gpus: GpuInfo[];
+  ram: RamInfo;
+  board: BoardInfo;
+  disks: DiskInfo[];
+  monitors: MonitorInfo[];
+  os: OsInfo;
+}
+
+export type PowerPlanGoal =
+  | "esports"
+  | "balanced_gaming"
+  | "quiet_cool"
+  | "battery_saver";
+
+export interface PowerPlanSettingChange {
+  key: string;
+  title_ru: string;
+  subgroup_guid: string;
+  setting_guid: string;
+  ac_or_dc: string;
+  unit: string;
+  current_value: number | null;
+  current_display: string;
+  proposed_value: number;
+  proposed_display: string;
+  reason_ru: string;
+}
+
+export interface AiPowerPlanProposal {
+  goal: PowerPlanGoal;
+  plan_name: string;
+  summary_ru: string;
+  active_scheme_guid: string;
+  changes: PowerPlanSettingChange[];
+}
+
+export interface PowerPlanState {
+  previous_scheme_guid: string;
+  created_scheme_guid: string;
+  plan_name: string;
+  created_at: string;
+}
+
+export type UiTheme = "matte" | "glass";
+
+export interface UiPrefs {
+  theme: UiTheme;
 }

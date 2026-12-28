@@ -175,7 +175,7 @@ export function ConsoleView({
         </div>
       </header>
 
-      <section className="flex-1 min-h-0 bg-[#111113] border border-[#222226] rounded-[8px] overflow-y-auto">
+      <section className="fo-surface fo-card flex-1 min-h-0 bg-[#111113] border border-[#222226] rounded-[8px] overflow-y-auto">
         <LogList logs={logs} />
       </section>
     </div>

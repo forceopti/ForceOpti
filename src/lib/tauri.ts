@@ -3,13 +3,18 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   AiConfig,
   AiConnectionTestResult,
+  AiPowerPlanProposal,
   AiProviderPreset,
   AnalyzeProcessesResult,
   CleanerMode,
   CommandResult,
+  HardwareSpecs,
   KillProcessesResult,
+  PowerPlanGoal,
+  PowerPlanState,
   SystemStats,
   TweakWithStatus,
+  UiPrefs,
 } from "../types/contract";
 
 export function isTauriRuntime(): boolean {
@@ -35,6 +40,7 @@ const mockTweaksState: TweakWithStatus[] = [
     status_error: null,
     is_pre_existing: false,
     applied_by_app: false,
+    verify_status: "INACTIVE",
   },
   {
     id: "system_disable_uwp_bg",
@@ -55,6 +61,7 @@ const mockTweaksState: TweakWithStatus[] = [
     status_error: null,
     is_pre_existing: true,
     applied_by_app: false,
+    verify_status: "PRE_EXISTING",
   },
   {
     id: "gaming_disable_gamedvr",
@@ -75,6 +82,7 @@ const mockTweaksState: TweakWithStatus[] = [
     status_error: null,
     is_pre_existing: false,
     applied_by_app: true,
+    verify_status: "VERIFIED",
   },
   {
     id: "gaming_disable_mouse_accel",
@@ -95,6 +103,7 @@ const mockTweaksState: TweakWithStatus[] = [
     status_error: null,
     is_pre_existing: false,
     applied_by_app: false,
+    verify_status: "INACTIVE",
   },
   {
     id: "network_flush_dns",
@@ -114,6 +123,7 @@ const mockTweaksState: TweakWithStatus[] = [
     status_error: null,
     is_pre_existing: false,
     applied_by_app: false,
+    verify_status: "INACTIVE",
   },
   {
     id: "cleanup_temp_and_dx_cache",
@@ -134,6 +144,7 @@ const mockTweaksState: TweakWithStatus[] = [
     status_error: null,
     is_pre_existing: false,
     applied_by_app: false,
+    verify_status: "INACTIVE",
   },
 ];
 
@@ -191,6 +202,7 @@ export async function applyTweak(id: string): Promise<CommandResult> {
   }
   target.enabled = true;
   target.applied_by_app = true;
+  target.verify_status = "VERIFIED";
   return {
     success: true,
     stdout: `[preview] Твик '${target.id}' применен`,
@@ -214,6 +226,7 @@ export async function revertTweak(id: string): Promise<CommandResult> {
   }
   target.enabled = false;
   target.applied_by_app = false;
+  target.verify_status = target.is_pre_existing ? "DRIFT" : "INACTIVE";
   return {
     success: true,
     stdout: `[preview] Твик '${target.id}' откачен`,
@@ -422,6 +435,179 @@ export async function openExternalUrl(url: string): Promise<void> {
     return invoke<void>("open_external_url", { url });
   }
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+let mockPowerPlanState: PowerPlanState | null = null;
+let mockUiPrefs: UiPrefs = { theme: "matte" };
+
+export async function getHardwareSpecs(
+  forceRefresh: boolean
+): Promise<HardwareSpecs> {
+  if (isTauriRuntime()) {
+    return invoke<HardwareSpecs>("get_hardware_specs", { forceRefresh });
+  }
+  return {
+    collected_at: new Date().toISOString(),
+    device_type: "Desktop",
+    on_battery: false,
+    cpu: {
+      name: "AMD Ryzen 7 7800X3D 8-Core Processor",
+      physical_cores: 8,
+      logical_threads: 16,
+      base_clock_mhz: 4200,
+    },
+    gpus: [
+      {
+        name: "NVIDIA GeForce RTX 4070 SUPER",
+        driver_version: "566.36",
+        vram_gb: 12.0,
+        vram_source: "nvidia-smi",
+      },
+    ],
+    ram: {
+      total_gb: 32.0,
+      slots_used: 2,
+      slots_total: 4,
+      channels_label: "Dual Channel",
+      ddr_type: "DDR5",
+      speed_mts: 6000,
+    },
+    board: {
+      manufacturer: "ASUS",
+      product: "ROG STRIX B650E-F GAMING WIFI",
+      bios_version: "2613",
+      bios_date: "2025-11-14",
+    },
+    disks: [
+      {
+        model: "Samsung SSD 990 PRO 2TB",
+        media_type: "NVMe",
+        total_gb: 1863.0,
+        free_gb: 942.4,
+        drive_letters: "C:, D:",
+      },
+    ],
+    monitors: [
+      {
+        name: "LG UltraGear 27GR95QE",
+        width: 2560,
+        height: 1440,
+        refresh_hz: 240,
+      },
+    ],
+    os: {
+      caption: "Microsoft Windows 11 Pro",
+      display_version: "24H2",
+      build_number: "26100.3476",
+    },
+  };
+}
+
+export async function verifyTweaks(): Promise<TweakWithStatus[]> {
+  if (isTauriRuntime()) {
+    return invoke<TweakWithStatus[]>("verify_tweaks");
+  }
+  return mockTweaksState.map((item) => ({ ...item }));
+}
+
+export async function proposeAiPowerPlan(
+  goal: PowerPlanGoal,
+  comment: string
+): Promise<AiPowerPlanProposal> {
+  if (isTauriRuntime()) {
+    return invoke<AiPowerPlanProposal>("propose_ai_power_plan", {
+      goal,
+      comment,
+    });
+  }
+  return {
+    goal,
+    plan_name: `ForceOpti · ${goal}`,
+    summary_ru: "Профиль предпросмотра для Ryzen + NVMe.",
+    active_scheme_guid: "381b4222-f694-41f0-9685-ff5bb260df2e",
+    changes: [
+      {
+        key: "cpu_min_ac",
+        title_ru: "Минимальное состояние CPU (от сети)",
+        subgroup_guid: "54533251-82be-4824-96c1-47b60b740d00",
+        setting_guid: "893dee8e-2bef-41e0-89c6-b55d0929964c",
+        ac_or_dc: "ac",
+        unit: "%",
+        current_value: 5,
+        current_display: "5%",
+        proposed_value: goal === "esports" ? 100 : 10,
+        proposed_display: goal === "esports" ? "100%" : "10%",
+        reason_ru: "Снижает задержки переключения P-state при нагрузке.",
+      },
+      {
+        key: "usb_suspend_ac",
+        title_ru: "Временное отключение USB-портов (от сети)",
+        subgroup_guid: "2a737441-1930-4402-8d77-b2bebba308a3",
+        setting_guid: "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+        ac_or_dc: "ac",
+        unit: "toggle",
+        current_value: 1,
+        current_display: "Разрешено (1)",
+        proposed_value: 0,
+        proposed_display: "Запрещено (0)",
+        reason_ru: "Исключает микрозадержки USB-мыши и гарнитуры.",
+      },
+    ],
+  };
+}
+
+export async function applyAiPowerPlan(
+  proposal: AiPowerPlanProposal
+): Promise<CommandResult> {
+  if (isTauriRuntime()) {
+    return invoke<CommandResult>("apply_ai_power_plan", { proposal });
+  }
+  mockPowerPlanState = {
+    previous_scheme_guid: proposal.active_scheme_guid,
+    created_scheme_guid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    plan_name: proposal.plan_name,
+    created_at: new Date().toISOString(),
+  };
+  return {
+    success: true,
+    stdout: `[preview] Активирована схема '${proposal.plan_name}'`,
+    stderr: "",
+    executed_cmd: `powercfg /duplicatescheme SCHEME_CURRENT (${proposal.changes.length} параметров)`,
+  };
+}
+
+export async function revertAiPowerPlan(): Promise<CommandResult> {
+  if (isTauriRuntime()) {
+    return invoke<CommandResult>("revert_ai_power_plan");
+  }
+  mockPowerPlanState = null;
+  return {
+    success: true,
+    stdout: "[preview] Прежняя схема питания восстановлена.",
+    stderr: "",
+    executed_cmd: "powercfg /setactive <previous_guid>; powercfg /delete <created_guid>",
+  };
+}
+
+export async function getAiPowerPlanState(): Promise<PowerPlanState | null> {
+  if (isTauriRuntime()) {
+    return invoke<PowerPlanState | null>("get_ai_power_plan_state");
+  }
+  return mockPowerPlanState;
+}
+
+export async function getUiPrefs(): Promise<UiPrefs> {
+  if (isTauriRuntime()) {
+    return invoke<UiPrefs>("get_ui_prefs");
+  }
+  return { ...mockUiPrefs };
+}
+
+export async function saveUiPrefs(prefs: UiPrefs): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("save_ui_prefs", { prefs });
+  }
+  mockUiPrefs = { ...prefs };
 }
 
 export async function analyzeProcesses(

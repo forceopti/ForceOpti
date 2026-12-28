@@ -1,6 +1,8 @@
 mod baseline;
 mod cleaner;
+mod hardware;
 mod models;
+mod power_plan;
 mod powershell;
 mod system;
 mod tweaks;
@@ -8,8 +10,9 @@ mod tweaks;
 use tauri::{AppHandle, State};
 
 use crate::models::{
-    AiConfig, AiConnectionTestResult, AiProviderPreset, AnalyzeProcessesResult, CleanerMode,
-    CommandResult, KillProcessesResult, SystemStats, TweakWithStatus,
+    AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
+    AnalyzeProcessesResult, CleanerMode, CommandResult, HardwareSpecs, KillProcessesResult,
+    PowerPlanGoal, PowerPlanState, SystemStats, TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -133,6 +136,57 @@ fn open_external_url(url: String) -> Result<(), String> {
     system::open_external_url(&url)
 }
 
+#[tauri::command]
+async fn get_hardware_specs(force_refresh: bool) -> Result<HardwareSpecs, String> {
+    tauri::async_runtime::spawn_blocking(move || hardware::get_hardware_specs(force_refresh))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_hardware_specs: {err}"))?
+}
+
+#[tauri::command]
+async fn verify_tweaks() -> Result<Vec<TweakWithStatus>, String> {
+    tauri::async_runtime::spawn_blocking(tweaks::verify_tweaks)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи verify_tweaks: {err}"))?
+}
+
+#[tauri::command]
+async fn propose_ai_power_plan(
+    goal: PowerPlanGoal,
+    comment: String,
+) -> Result<AiPowerPlanProposal, String> {
+    power_plan::propose_ai_power_plan(goal, comment).await
+}
+
+#[tauri::command]
+async fn apply_ai_power_plan(proposal: AiPowerPlanProposal) -> Result<CommandResult, String> {
+    tauri::async_runtime::spawn_blocking(move || power_plan::apply_ai_power_plan(proposal))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи apply_ai_power_plan: {err}"))
+}
+
+#[tauri::command]
+async fn revert_ai_power_plan() -> Result<CommandResult, String> {
+    tauri::async_runtime::spawn_blocking(power_plan::revert_ai_power_plan)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи revert_ai_power_plan: {err}"))
+}
+
+#[tauri::command]
+fn get_ai_power_plan_state() -> Option<PowerPlanState> {
+    power_plan::load_power_plan_state()
+}
+
+#[tauri::command]
+fn get_ui_prefs() -> UiPrefs {
+    baseline::load_ui_prefs()
+}
+
+#[tauri::command]
+fn save_ui_prefs(prefs: UiPrefs) -> Result<(), String> {
+    baseline::save_ui_prefs(&prefs)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -153,7 +207,15 @@ pub fn run() {
             fetch_provider_models,
             open_external_url,
             analyze_processes,
-            kill_selected_processes
+            kill_selected_processes,
+            get_hardware_specs,
+            verify_tweaks,
+            propose_ai_power_plan,
+            apply_ai_power_plan,
+            revert_ai_power_plan,
+            get_ai_power_plan_state,
+            get_ui_prefs,
+            save_ui_prefs
         ])
         .run(tauri::generate_context!())
         .expect("error while running ForceOpti");

@@ -103,7 +103,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
     ramPoints.length > 0 ? ramPoints[ramPoints.length - 1] : null;
 
   return (
-    <section className="bg-[#111113] border border-[#222226] rounded-[8px] p-4 flex flex-col flex-1 min-w-0">
+    <section className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] p-4 flex flex-col flex-1 min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
         <div className="space-y-1">
           <h2 className="text-[14px] font-medium text-[#EDEDED] leading-tight">

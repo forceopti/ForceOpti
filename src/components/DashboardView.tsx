@@ -67,7 +67,7 @@ export function DashboardView({
         aria-label="Ключевые метрики"
         className="grid grid-cols-4 gap-3"
       >
-        <div className="bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
+        <div className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
           <span className="text-[12px] text-[#A1A1AA]">Загрузка CPU</span>
           <div className="font-mono tabular-nums text-[26px] font-medium tracking-[-0.02em] leading-none text-[#EDEDED]">
             {hasStats ? `${stats.cpu_usage.toFixed(1)}%` : "—"}
@@ -77,7 +77,7 @@ export function DashboardView({
           </span>
         </div>
 
-        <div className="bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
+        <div className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
           <span className="text-[12px] text-[#A1A1AA]">Память RAM</span>
           <div className="font-mono tabular-nums leading-none flex items-baseline gap-1.5">
             <span className="text-[26px] font-medium tracking-[-0.02em] text-[#EDEDED]">
@@ -94,7 +94,7 @@ export function DashboardView({
           </span>
         </div>
 
-        <div className="bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
+        <div className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
           <span className="text-[12px] text-[#A1A1AA]">Процессы</span>
           <div className="font-mono tabular-nums text-[26px] font-medium tracking-[-0.02em] leading-none text-[#EDEDED]">
             {hasStats ? stats.process_count : "—"}
@@ -104,7 +104,7 @@ export function DashboardView({
           </span>
         </div>
 
-        <div className="bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
+        <div className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] px-4 py-3 flex flex-col justify-between gap-2">
           <span className="text-[12px] text-[#A1A1AA]">Индекс оптимизации</span>
           <div
             className="font-mono tabular-nums text-[26px] font-medium tracking-[-0.02em] leading-none"
@@ -132,7 +132,7 @@ export function DashboardView({
           <TelemetryChart history={history} />
         </div>
 
-        <aside className="col-span-4 bg-[#111113] border border-[#222226] rounded-[8px] p-4 flex flex-col justify-between gap-3 min-w-0">
+        <aside className="fo-surface fo-card col-span-4 bg-[#111113] border border-[#222226] rounded-[8px] p-4 flex flex-col justify-between gap-3 min-w-0">
           <div className="space-y-3">
             <h2 className="text-[14px] font-medium text-[#EDEDED] leading-tight">
               Статус системы
@@ -282,7 +282,7 @@ export function DashboardView({
 
       <section
         aria-label="Сводка по категориям"
-        className="bg-[#111113] border border-[#222226] rounded-[8px] grid grid-cols-5 divide-x divide-[#222226] overflow-hidden"
+        className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] grid grid-cols-5 divide-x divide-[#222226] overflow-hidden"
       >
         {CATEGORIES.map((category) => {
           const items = tweaks.filter((t) => t.category === category);

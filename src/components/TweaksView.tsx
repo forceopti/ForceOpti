@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Loader2, RefreshCw, Search } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Eye,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
 import type {
   ActionTweakResult,
+  HardwareSpecs,
   PresetProgress,
   TweakCategory,
   TweakWithStatus,
@@ -10,8 +20,10 @@ import type {
 export interface TweaksViewProps {
   tweaks: TweakWithStatus[];
   loading: boolean;
+  verifying: boolean;
   busyIds: Set<string>;
   isAdmin: boolean;
+  hardware: HardwareSpecs | null;
   actionResults: Record<string, ActionTweakResult>;
   presetProgress: PresetProgress | null;
   onToggleTweak: (tweak: TweakWithStatus) => void;
@@ -19,6 +31,7 @@ export interface TweaksViewProps {
   onApplySafePreset: () => void;
   onRevertAll: () => void;
   onRefresh: () => void;
+  onVerifyTweaks: () => void;
   onRefreshBaseline: () => void;
 }
 
@@ -54,11 +67,48 @@ const ACTION_CODE_BLOCKS: {
   { key: "check_cmd", label: "Проверка", fieldName: "check_cmd" },
 ];
 
+function getHardwareGuardWarning(
+  tweakId: string,
+  hw: HardwareSpecs | null
+): string | null {
+  if (!hw) return null;
+  const isLaptop = hw.device_type === "Laptop";
+  const hasHdd = hw.disks.some(
+    (d) => d.media_type.toUpperCase() === "HDD"
+  );
+  const lowRam = hw.ram.total_gb > 0 && hw.ram.total_gb <= 8.5;
+  const hasDiscreteGpu = hw.gpus.some((g) => g.vram_gb >= 4);
+
+  if (
+    isLaptop &&
+    (tweakId === "power_high_performance" || tweakId === "power_usb_suspend_off")
+  ) {
+    return hw.on_battery
+      ? "Ноутбук работает от батареи: этот твик повысит расход заряда."
+      : "Устройство Laptop: при переходе на батарею автономность может снизиться.";
+  }
+  if (isLaptop && tweakId === "power_hibernation_off") {
+    return "На ноутбуке отключение гибернации отключает аварийный сон при критическом разряде.";
+  }
+  if (hasHdd && tweakId === "system_disable_sysmain") {
+    return "Обнаружен HDD: отключение SysMain может замедлить запуск программ с жёсткого диска.";
+  }
+  if (lowRam && tweakId === "system_svchost_merge") {
+    return "ОЗУ <= 8 GB: объединение svchost снижает стабильность изоляции служб при нехватке памяти.";
+  }
+  if (!hasDiscreteGpu && tweakId === "gaming_enable_hags") {
+    return "Не обнаружена дискретная GPU (>= 4 GB VRAM): HAGS может не поддерживаться драйвером.";
+  }
+  return null;
+}
+
 export function TweaksView({
   tweaks,
   loading,
+  verifying,
   busyIds,
   isAdmin,
+  hardware,
   actionResults,
   presetProgress,
   onToggleTweak,
@@ -66,6 +116,7 @@ export function TweaksView({
   onApplySafePreset,
   onRevertAll,
   onRefresh,
+  onVerifyTweaks,
   onRefreshBaseline,
 }: TweaksViewProps) {
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>("all");
@@ -106,6 +157,12 @@ export function TweaksView({
   const pendingSafeCount = useMemo(
     () =>
       toggleTweaks.filter((t) => t.risk === "safe" && !t.enabled).length,
+    [toggleTweaks]
+  );
+
+  const driftCount = useMemo(
+    () =>
+      toggleTweaks.filter((t) => t.verify_status === "DRIFT").length,
     [toggleTweaks]
   );
 
@@ -215,6 +272,11 @@ export function TweaksView({
             <span className="font-mono tabular-nums text-[12px] text-[#A1A1AA]">
               {appliedCount} / {toggleTweaks.length} применено
             </span>
+            {driftCount > 0 ? (
+              <span className="font-mono tabular-nums text-[12px] text-[#F59E0B]">
+                DRIFT: {driftCount}
+              </span>
+            ) : null}
           </div>
           <p className="text-[13px] text-[#A1A1AA]">
             Прозрачные PowerShell-твики с просмотром кода и откатом
@@ -282,8 +344,31 @@ export function TweaksView({
 
           <button
             type="button"
+            onClick={onVerifyTweaks}
+            disabled={loading || verifying || isBatchRunning}
+            title="Проверить реальное состояние реестра, служб и powercfg"
+            className="h-8 px-3 rounded-[6px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[12px] font-medium text-[#EDEDED] inline-flex items-center gap-2 transition-[background-color,border-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
+          >
+            {verifying ? (
+              <Loader2
+                size={14}
+                strokeWidth={1.5}
+                className="animate-spin text-[#B8FF00] shrink-0"
+              />
+            ) : (
+              <ShieldCheck
+                size={14}
+                strokeWidth={1.5}
+                className="text-[#4CC38A] shrink-0"
+              />
+            )}
+            <span>Verify</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onRefresh}
-            disabled={loading || isBatchRunning}
+            disabled={loading || verifying || isBatchRunning}
             className="h-8 px-3 rounded-[6px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[12px] font-medium text-[#EDEDED] inline-flex items-center gap-2 transition-[background-color,border-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
           >
             <RefreshCw
@@ -367,7 +452,7 @@ export function TweaksView({
         </div>
       </div>
 
-      <section className="bg-[#111113] border border-[#222226] rounded-[8px] divide-y divide-[#222226] overflow-hidden">
+      <section className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] divide-y divide-[#222226] overflow-hidden">
         {loading && tweaks.length === 0 ? (
           <div className="px-4 py-8 text-center font-mono text-[12px] text-[#71717A]">
             Чтение текущего состояния твиков...
@@ -383,6 +468,7 @@ export function TweaksView({
             const isSafe = tweak.risk === "safe";
             const isAction = tweak.kind === "action";
             const actionResult = actionResults[tweak.id];
+            const guardWarning = getHardwareGuardWarning(tweak.id, hardware);
             const codeBlocks = isAction
               ? ACTION_CODE_BLOCKS
               : TOGGLE_CODE_BLOCKS;
@@ -413,12 +499,37 @@ export function TweaksView({
                         />
                         {isSafe ? "SAFE" : "MODERATE"}
                       </span>
-                      {tweak.is_pre_existing ? (
+                      {!isAction ? (
                         <span
-                          title="Настройка была активна в Windows до первого запуска ForceOpti"
-                          className="h-5 px-2 rounded-[4px] border border-[#222226] bg-[#09090B] font-mono text-[11px] tracking-[0.02em] text-[#A1A1AA] inline-flex items-center"
+                          className="h-5 px-2 rounded-[4px] border border-[#222226] bg-[#09090B] font-mono text-[11px] tracking-[0.02em] inline-flex items-center gap-1.5"
+                          style={{
+                            color:
+                              tweak.verify_status === "VERIFIED"
+                                ? "#4CC38A"
+                                : tweak.verify_status === "DRIFT"
+                                  ? "#F59E0B"
+                                  : tweak.verify_status === "PRE_EXISTING"
+                                    ? "#A1A1AA"
+                                    : "#71717A",
+                          }}
                         >
-                          PRE-EXISTING
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{
+                              backgroundColor:
+                                tweak.verify_status === "VERIFIED"
+                                  ? "#4CC38A"
+                                  : tweak.verify_status === "DRIFT"
+                                    ? "#F59E0B"
+                                    : tweak.verify_status === "PRE_EXISTING"
+                                      ? "#A1A1AA"
+                                      : "#71717A",
+                            }}
+                          />
+                          {tweak.verify_status === "PRE_EXISTING"
+                            ? "PRE-EXISTING"
+                            : tweak.verify_status}
                         </span>
                       ) : null}
                       {tweak.requires_reboot ? (
@@ -431,6 +542,17 @@ export function TweaksView({
                     <p className="text-[13px] text-[#A1A1AA] mt-1 leading-[1.45]">
                       {tweak.description}
                     </p>
+
+                    {guardWarning ? (
+                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-[4px] border border-[#F59E0B]/35 bg-[#09090B] px-2 py-1 text-[11px] text-[#F59E0B]">
+                        <AlertTriangle
+                          size={12}
+                          strokeWidth={1.5}
+                          className="shrink-0"
+                        />
+                        <span>{guardWarning}</span>
+                      </div>
+                    ) : null}
 
                     {isAction && actionResult ? (
                       <div className="mt-2 inline-flex items-center gap-1.5 font-mono tabular-nums text-[12px]">
@@ -474,14 +596,16 @@ export function TweaksView({
                       type="button"
                       onClick={() => toggleCode(tweak.id)}
                       aria-expanded={isExpanded}
+                      title="Command Preview: точные команды применения и отката"
                       className={[
-                        "h-7 px-2 rounded-[6px] border font-mono text-[12px] inline-flex items-center transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]",
+                        "h-7 px-2 rounded-[6px] border font-mono text-[12px] inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]",
                         isExpanded
                           ? "border-[#B8FF00]/60 bg-[#18181B] text-[#B8FF00]"
                           : "border-[#222226] bg-[#09090B] text-[#A1A1AA] hover:text-[#EDEDED] hover:border-[#303036]",
                       ].join(" ")}
                     >
-                      {">_ Code"}
+                      <Eye size={13} strokeWidth={1.5} />
+                      <span>Preview</span>
                     </button>
 
                     {isAction ? (

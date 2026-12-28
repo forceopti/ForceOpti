@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::models::BaselineStore;
+use crate::models::{BaselineStore, UiPrefs};
 
 pub fn app_data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
@@ -133,6 +133,27 @@ pub fn unmark_applied_by_app(id: &str) {
         remove_applied_id(&mut store, id);
         let _ = save_baseline(&store);
     }
+}
+
+fn ui_prefs_path() -> PathBuf {
+    app_data_dir().join("ui_prefs.json")
+}
+
+pub fn load_ui_prefs() -> UiPrefs {
+    let Ok(raw) = fs::read_to_string(ui_prefs_path()) else {
+        return UiPrefs::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_ui_prefs(prefs: &UiPrefs) -> Result<(), String> {
+    let dir = app_data_dir();
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("Не удалось создать каталог конфигурации: {err}"))?;
+    let json = serde_json::to_string_pretty(prefs)
+        .map_err(|err| format!("Не удалось сериализовать ui_prefs.json: {err}"))?;
+    fs::write(ui_prefs_path(), json)
+        .map_err(|err| format!("Не удалось сохранить ui_prefs.json: {err}"))
 }
 
 #[cfg(test)]

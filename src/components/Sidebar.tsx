@@ -1,4 +1,4 @@
-import { Activity, Cpu, SlidersHorizontal, Terminal } from "lucide-react";
+import { Activity, Cpu, Monitor, SlidersHorizontal, Terminal } from "lucide-react";
 import type { NavTab, SystemStats } from "../types/contract";
 
 export interface SidebarProps {
@@ -13,6 +13,7 @@ export interface SidebarProps {
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Activity }[] = [
   { id: "dashboard", label: "Dashboard", icon: Activity },
+  { id: "system", label: "System", icon: Monitor },
   { id: "tweaks", label: "Tweaks", icon: SlidersHorizontal },
   { id: "cleaner", label: "AI Cleaner", icon: Cpu },
   { id: "console", label: "Console", icon: Terminal },
@@ -34,7 +35,7 @@ export function Sidebar({
     : "—";
 
   return (
-    <aside className="w-[196px] shrink-0 border-r border-[#222226] bg-[#09090B] p-3 flex flex-col justify-between select-none">
+    <aside className="fo-surface w-[196px] shrink-0 border-r border-[#222226] bg-[#09090B] p-3 flex flex-col justify-between select-none">
       <div>
         <div className="px-2 mb-2 text-[12px] text-[#71717A]">Навигация</div>
         <nav aria-label="Разделы" className="space-y-1">
