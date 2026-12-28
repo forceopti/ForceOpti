@@ -247,19 +247,42 @@ pub enum PowerPlanGoal {
     BatterySaver,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CpuTopology {
+    pub vendor: String,
+    pub arch: String,
+    pub arch_label: String,
+    pub cpu_name: String,
+    pub physical_cores: u32,
+    pub logical_threads: u32,
+    pub p_cores: Option<u32>,
+    pub e_cores: Option<u32>,
+    pub is_x3d: bool,
+    pub form_factor: String,
+    pub gpu_name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PowerPlanSettingChange {
     pub key: String,
+    #[serde(default)]
+    pub alias: String,
     pub title_ru: String,
     pub subgroup_guid: String,
     pub setting_guid: String,
     pub ac_or_dc: String,
     pub unit: String,
+    #[serde(default = "default_true")]
+    pub supported: bool,
     pub current_value: Option<u32>,
     pub current_display: String,
     pub proposed_value: u32,
     pub proposed_display: String,
     pub reason_ru: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -268,6 +291,16 @@ pub struct AiPowerPlanProposal {
     pub plan_name: String,
     pub summary_ru: String,
     pub active_scheme_guid: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub base_scheme_label: String,
+    #[serde(default)]
+    pub idle_behavior_ru: String,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub topology: Option<CpuTopology>,
     pub changes: Vec<PowerPlanSettingChange>,
 }
 

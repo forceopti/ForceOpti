@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  Cpu,
   Gamepad2,
   Loader2,
   RotateCcw,
@@ -12,6 +13,7 @@ import type {
   AiConfig,
   AiPowerPlanProposal,
   AiProviderPreset,
+  CpuTopology,
   HardwareSpecs,
   PowerPlanGoal,
   PowerPlanState,
@@ -19,12 +21,14 @@ import type {
 
 export interface PowerViewProps {
   specs: HardwareSpecs | null;
+  topology: CpuTopology | null;
   aiConfig: AiConfig;
   aiProviders: AiProviderPreset[];
   powerPlanState: PowerPlanState | null;
   powerPlanProposal: AiPowerPlanProposal | null;
   powerPlanBusy: boolean;
   powerPlanError: string | null;
+  onProposeOfflinePowerPlan: (goal: PowerPlanGoal) => void;
   onProposePowerPlan: (goal: PowerPlanGoal, comment: string) => void;
   onApplyPowerPlan: (proposal: AiPowerPlanProposal) => void;
   onRevertPowerPlan: () => void;
@@ -77,12 +81,14 @@ function formatModelName(raw: string): string {
 
 export function PowerView({
   specs,
+  topology,
   aiConfig,
   aiProviders,
   powerPlanState,
   powerPlanProposal,
   powerPlanBusy,
   powerPlanError,
+  onProposeOfflinePowerPlan,
   onProposePowerPlan,
   onApplyPowerPlan,
   onRevertPowerPlan,
@@ -115,7 +121,8 @@ export function PowerView({
     formatModelName(aiConfig.model) ||
     formatModelName(activePreset.default_model) ||
     "Модель не выбрана";
-  const isDesktop = specs?.device_type === "Desktop";
+  const isDesktop =
+    topology?.form_factor === "desktop" || specs?.device_type === "Desktop";
 
   return (
     <div className="p-5 space-y-4 max-w-[1440px] mx-auto">
@@ -123,7 +130,7 @@ export function PowerView({
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-on-surface leading-tight">
-              AI Power Plan
+              Планы электропитания
             </h1>
             <span className="h-6 px-3 rounded-full bg-surface-high text-[11px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <span
@@ -139,8 +146,8 @@ export function PowerView({
             </span>
           </div>
           <p className="text-[13px] text-on-surface-variant">
-            ИИ подбирает безопасные параметры powercfg (в рамках строгого
-            allowlist) под ваше железо и клонирует текущую схему
+            Настройка скрытых параметров процессора и шины на базе чистого
+            Balanced (офлайн или через AI)
           </p>
         </div>
 
@@ -166,12 +173,25 @@ export function PowerView({
         ) : null}
       </header>
 
-      {specs ? (
+      {specs || topology ? (
         <div className="fo-surface bg-surface-container rounded-[20px] px-4 py-3 flex flex-wrap items-center gap-2.5 text-[12px] text-on-surface-variant">
+          {topology ? (
+            <span className="h-6 px-2.5 rounded-full bg-primary-container text-on-primary-container text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <Cpu size={12} strokeWidth={1.85} />
+              <span>{topology.arch_label}</span>
+            </span>
+          ) : null}
+          <span className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0">
+            База: Balanced
+          </span>
+          <span aria-hidden="true" className="opacity-50">
+            ·
+          </span>
           <span>
             Профиль:{" "}
             <span className="text-on-surface font-medium">
-              {specs.device_type}
+              {specs?.device_type ??
+                (topology?.form_factor === "laptop" ? "Laptop" : "Desktop")}
             </span>
           </span>
           <span aria-hidden="true" className="opacity-50">
@@ -179,9 +199,11 @@ export function PowerView({
           </span>
           <span className="truncate">
             CPU:{" "}
-            <span className="text-on-surface font-medium">{specs.cpu.name}</span>
+            <span className="text-on-surface font-medium">
+              {topology?.cpu_name || specs?.cpu.name}
+            </span>
           </span>
-          {specs.gpus[0] ? (
+          {specs?.gpus[0] || topology?.gpu_name ? (
             <>
               <span aria-hidden="true" className="opacity-50">
                 ·
@@ -189,7 +211,7 @@ export function PowerView({
               <span className="truncate">
                 GPU:{" "}
                 <span className="text-on-surface font-medium">
-                  {specs.gpus[0].name}
+                  {specs?.gpus[0]?.name || topology?.gpu_name}
                 </span>
               </span>
             </>
@@ -200,7 +222,8 @@ export function PowerView({
       {isKeyMissing ? (
         <div className="bg-warn-container text-warn rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12px]">
           <span>
-            Для генерации схемы требуется API-ключ ({activePreset.name})
+            API-ключ ({activePreset.name}) не задан — доступен мгновенный
+            офлайн-подбор пресета или настройка ключа для AI
           </span>
           <button
             type="button"
@@ -288,6 +311,17 @@ export function PowerView({
           <button
             type="button"
             disabled={powerPlanBusy}
+            onClick={() => onProposeOfflinePowerPlan(goal)}
+            title="Детерминированный подбор под архитектуру CPU без API-ключа"
+            className="h-10 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+          >
+            <Cpu size={14} strokeWidth={1.75} className="text-on-surface-variant" />
+            <span>Подобрать офлайн</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={powerPlanBusy}
             onClick={() => onProposePowerPlan(goal, comment)}
             className="h-10 px-5 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity duration-150 disabled:opacity-50"
           >
@@ -325,24 +359,35 @@ export function PowerView({
               const totalCount = powerPlanProposal.changes.length;
               const changedCount = powerPlanProposal.changes.filter(
                 (ch) =>
-                  ch.current_value === null ||
-                  ch.current_value !== ch.proposed_value
+                  ch.supported !== false &&
+                  (ch.current_value === null ||
+                    ch.current_value !== ch.proposed_value)
               ).length;
               return (
                 <div className="bg-surface-low rounded-[24px] overflow-hidden">
                   <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[14px] font-semibold text-on-surface">
                           {powerPlanProposal.plan_name}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container text-[11px] font-medium">
+                          {powerPlanProposal.source === "offline"
+                            ? "Офлайн-пресет"
+                            : "AI"}
                         </span>
                         <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-medium tabular-nums">
                           Изменений: {changedCount} из {totalCount}
                         </span>
                       </div>
-                      <div className="text-[12px] text-on-surface-variant mt-1">
+                      <div className="text-[12px] text-on-surface-variant">
                         {powerPlanProposal.summary_ru}
                       </div>
+                      {powerPlanProposal.idle_behavior_ru ? (
+                        <div className="text-[11px] text-on-surface-variant">
+                          {powerPlanProposal.idle_behavior_ru}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
@@ -364,6 +409,15 @@ export function PowerView({
                     </div>
                   </div>
 
+                  {powerPlanProposal.warnings &&
+                  powerPlanProposal.warnings.length > 0 ? (
+                    <div className="mx-5 mb-3 rounded-[14px] bg-warn-container px-3.5 py-2 text-[11px] text-warn space-y-0.5">
+                      {powerPlanProposal.warnings.map((w, idx) => (
+                        <div key={idx}>{w}</div>
+                      ))}
+                    </div>
+                  ) : null}
+
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
@@ -373,25 +427,41 @@ export function PowerView({
                             Текущее → Предлагаемое
                           </th>
                           <th className="px-5 py-2.5">
-                            Зачем под ваше железо
+                            Зачем под вашу архитектуру
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-outline-variant/40 text-[12px]">
                         {powerPlanProposal.changes.map((ch) => {
+                          const isUnsupported = ch.supported === false;
                           const isUnchanged =
+                            !isUnsupported &&
                             ch.current_value !== null &&
                             ch.current_value === ch.proposed_value;
                           return (
                             <tr
                               key={ch.key}
-                              className={isUnchanged ? "opacity-55" : ""}
+                              className={
+                                isUnsupported || isUnchanged ? "opacity-55" : ""
+                              }
                             >
-                              <td className="px-5 py-3 text-on-surface font-medium">
-                                {ch.title_ru}
+                              <td
+                                className="px-5 py-3 text-on-surface font-medium"
+                                title={`${ch.subgroup_guid} / ${ch.setting_guid}`}
+                              >
+                                <div>{ch.title_ru}</div>
+                                {ch.alias ? (
+                                  <div className="text-[10px] text-on-surface-variant font-normal mt-0.5">
+                                    {ch.alias} · {ch.ac_or_dc.toUpperCase()}
+                                  </div>
+                                ) : null}
                               </td>
                               <td className="px-3 py-3 tabular-nums whitespace-nowrap">
-                                {isUnchanged ? (
+                                {isUnsupported ? (
+                                  <span className="text-on-surface-variant">
+                                    не поддерживается CPU
+                                  </span>
+                                ) : isUnchanged ? (
                                   <>
                                     <span className="text-on-surface-variant">
                                       {ch.current_display || "н/д"}

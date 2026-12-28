@@ -8,6 +8,7 @@ import type {
   AnalyzeProcessesResult,
   CleanerMode,
   CommandResult,
+  CpuTopology,
   HardwareSpecs,
   KillProcessesResult,
   PowerPlanGoal,
@@ -508,6 +509,77 @@ export async function verifyTweaks(): Promise<TweakWithStatus[]> {
     return invoke<TweakWithStatus[]>("verify_tweaks");
   }
   return mockTweaksState.map((item) => ({ ...item }));
+}
+
+export async function getCpuTopology(): Promise<CpuTopology> {
+  if (isTauriRuntime()) {
+    return invoke<CpuTopology>("get_cpu_topology");
+  }
+  return {
+    vendor: "amd",
+    arch: "amd_x3d_single_ccd",
+    arch_label: "AMD X3D · 1 CCD",
+    cpu_name: "AMD Ryzen 7 7800X3D 8-Core Processor",
+    physical_cores: 8,
+    logical_threads: 16,
+    p_cores: null,
+    e_cores: null,
+    is_x3d: true,
+    form_factor: "desktop",
+    gpu_name: "NVIDIA GeForce RTX 4070 SUPER",
+  };
+}
+
+export async function proposeOfflinePowerPlan(
+  goal: PowerPlanGoal
+): Promise<AiPowerPlanProposal> {
+  if (isTauriRuntime()) {
+    return invoke<AiPowerPlanProposal>("propose_offline_power_plan", { goal });
+  }
+  return {
+    goal,
+    plan_name: `ForceOpti · ${goal}`,
+    summary_ru: "Офлайн-пресет предпросмотра на базе Balanced.",
+    active_scheme_guid: "381b4222-f694-41f0-9685-ff5bb260df2e",
+    source: "offline",
+    base_scheme_label: "Balanced",
+    idle_behavior_ru:
+      "Простой: сбрасывает частоты (мин. 5%), быстрый буст в нагрузке (EPP 0%).",
+    warnings: [],
+    topology: await getCpuTopology(),
+    changes: [
+      {
+        key: "cpu_epp_c0_ac",
+        alias: "PERFEPP",
+        title_ru: "Энергопредпочтение EPP · Class 0 (от сети)",
+        subgroup_guid: "54533251-82be-4824-96c1-47b60b740d00",
+        setting_guid: "36687f9e-e3a5-4dbf-b1dc-15eb381c6863",
+        ac_or_dc: "ac",
+        unit: "%",
+        supported: true,
+        current_value: 33,
+        current_display: "33%",
+        proposed_value: goal === "esports" ? 0 : 15,
+        proposed_display: goal === "esports" ? "0%" : "15%",
+        reason_ru: "Быстрый подъём частот без залипания в простое.",
+      },
+      {
+        key: "cpu_min_ac",
+        alias: "PROCTHROTTLEMIN",
+        title_ru: "Минимальное состояние CPU (от сети)",
+        subgroup_guid: "54533251-82be-4824-96c1-47b60b740d00",
+        setting_guid: "893dee8e-2bef-41e0-89c6-b55d0929964c",
+        ac_or_dc: "ac",
+        unit: "%",
+        supported: true,
+        current_value: 5,
+        current_display: "5%",
+        proposed_value: 5,
+        proposed_display: "5%",
+        reason_ru: "Сброс частот в простое.",
+      },
+    ],
+  };
 }
 
 export async function proposeAiPowerPlan(

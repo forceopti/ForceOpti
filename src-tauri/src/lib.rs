@@ -11,8 +11,8 @@ use tauri::{AppHandle, State};
 
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
-    AnalyzeProcessesResult, CleanerMode, CommandResult, HardwareSpecs, KillProcessesResult,
-    PowerPlanGoal, PowerPlanState, SystemStats, TweakWithStatus, UiPrefs,
+    AnalyzeProcessesResult, CleanerMode, CommandResult, CpuTopology, HardwareSpecs,
+    KillProcessesResult, PowerPlanGoal, PowerPlanState, SystemStats, TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -151,6 +151,20 @@ async fn verify_tweaks() -> Result<Vec<TweakWithStatus>, String> {
 }
 
 #[tauri::command]
+async fn get_cpu_topology() -> Result<CpuTopology, String> {
+    tauri::async_runtime::spawn_blocking(power_plan::get_cpu_topology)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_cpu_topology: {err}"))?
+}
+
+#[tauri::command]
+async fn propose_offline_power_plan(goal: PowerPlanGoal) -> Result<AiPowerPlanProposal, String> {
+    tauri::async_runtime::spawn_blocking(move || power_plan::propose_offline_power_plan(goal))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи propose_offline_power_plan: {err}"))?
+}
+
+#[tauri::command]
 async fn propose_ai_power_plan(
     goal: PowerPlanGoal,
     comment: String,
@@ -209,7 +223,9 @@ pub fn run() {
             analyze_processes,
             kill_selected_processes,
             get_hardware_specs,
+            get_cpu_topology,
             verify_tweaks,
+            propose_offline_power_plan,
             propose_ai_power_plan,
             apply_ai_power_plan,
             revert_ai_power_plan,

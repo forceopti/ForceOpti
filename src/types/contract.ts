@@ -190,13 +190,29 @@ export type PowerPlanGoal =
   | "quiet_cool"
   | "battery_saver";
 
+export interface CpuTopology {
+  vendor: string;
+  arch: string;
+  arch_label: string;
+  cpu_name: string;
+  physical_cores: number;
+  logical_threads: number;
+  p_cores: number | null;
+  e_cores: number | null;
+  is_x3d: boolean;
+  form_factor: string;
+  gpu_name: string;
+}
+
 export interface PowerPlanSettingChange {
   key: string;
+  alias?: string;
   title_ru: string;
   subgroup_guid: string;
   setting_guid: string;
   ac_or_dc: string;
   unit: string;
+  supported?: boolean;
   current_value: number | null;
   current_display: string;
   proposed_value: number;
@@ -209,6 +225,11 @@ export interface AiPowerPlanProposal {
   plan_name: string;
   summary_ru: string;
   active_scheme_guid: string;
+  source?: string;
+  base_scheme_label?: string;
+  idle_behavior_ru?: string;
+  warnings?: string[];
+  topology?: CpuTopology | null;
   changes: PowerPlanSettingChange[];
 }
 

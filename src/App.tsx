@@ -18,6 +18,7 @@ import {
   getAiConfig,
   getAiPowerPlanState,
   getAiProviders,
+  getCpuTopology,
   getHardwareSpecs,
   getSystemStats,
   getTweaks,
@@ -26,6 +27,7 @@ import {
   killSelectedProcesses,
   openExternalUrl,
   proposeAiPowerPlan,
+  proposeOfflinePowerPlan,
   refreshBaseline,
   rescanSystem,
   restartAsAdmin,
@@ -47,6 +49,7 @@ import type {
   CommandResult,
   ConsoleLogEntry,
   ConsoleLogLevel,
+  CpuTopology,
   HardwareSpecs,
   KillProcessesResult,
   NavTab,
@@ -141,6 +144,7 @@ export default function App() {
   const [theme, setTheme] = useState<UiTheme>("dark");
   const [glass, setGlass] = useState(false);
   const [hardware, setHardware] = useState<HardwareSpecs | null>(null);
+  const [cpuTopology, setCpuTopology] = useState<CpuTopology | null>(null);
   const [hardwareLoading, setHardwareLoading] = useState(false);
   const [hardwareError, setHardwareError] = useState<string | null>(null);
   const [tweaksVerifying, setTweaksVerifying] = useState(false);
@@ -357,6 +361,12 @@ export default function App() {
       .then((specs) => {
         if (mountedRef.current) {
           setHardware(specs);
+        }
+        return getCpuTopology();
+      })
+      .then((topo) => {
+        if (mountedRef.current) {
+          setCpuTopology(topo);
         }
       })
       .catch((error) => {
@@ -1043,6 +1053,11 @@ export default function App() {
       const durationMs = performance.now() - start;
       if (mountedRef.current) {
         setHardware(specs);
+        void getCpuTopology()
+          .then((topo) => {
+            if (mountedRef.current) setCpuTopology(topo);
+          })
+          .catch(() => {});
         appendLog("Паспорт железа", durationMs, {
           success: true,
           stdout: `${specs.device_type} · ${specs.cpu.name} · ${specs.ram.total_gb.toFixed(1)} GB`,
@@ -1125,6 +1140,54 @@ export default function App() {
     }
   }, [appendLog, showToast, tweaksLoading, tweaksVerifying]);
 
+  const handleProposeOfflinePowerPlan = useCallback(
+    async (goal: PowerPlanGoal) => {
+      if (powerPlanBusy) return;
+      setPowerPlanBusy(true);
+      setPowerPlanError(null);
+      const start = performance.now();
+      try {
+        const proposal = await proposeOfflinePowerPlan(goal);
+        const durationMs = performance.now() - start;
+        if (mountedRef.current) {
+          setPowerPlanProposal(proposal);
+          if (proposal.topology) {
+            setCpuTopology(proposal.topology);
+          }
+          const warnText = proposal.warnings?.join(" ") ?? "";
+          appendLog(
+            `Офлайн-план питания (${goal})`,
+            durationMs,
+            {
+              success: true,
+              stdout: `${proposal.plan_name} · параметров: ${proposal.changes.length}`,
+              stderr: warnText,
+              executed_cmd: `propose_offline_power_plan(${goal})`,
+            },
+            warnText ? "warn" : "ok"
+          );
+        }
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        const msg = toErrorMessage(error);
+        if (mountedRef.current) {
+          setPowerPlanError(msg);
+          appendLog(`Офлайн-план питания (${goal})`, durationMs, {
+            success: false,
+            stdout: "",
+            stderr: msg,
+            executed_cmd: `propose_offline_power_plan(${goal})`,
+          });
+        }
+      } finally {
+        if (mountedRef.current) {
+          setPowerPlanBusy(false);
+        }
+      }
+    },
+    [appendLog, powerPlanBusy]
+  );
+
   const handleProposePowerPlan = useCallback(
     async (goal: PowerPlanGoal, comment: string) => {
       if (powerPlanBusy) return;
@@ -1136,12 +1199,21 @@ export default function App() {
         const durationMs = performance.now() - start;
         if (mountedRef.current) {
           setPowerPlanProposal(proposal);
-          appendLog(`AI Power Plan (${goal})`, durationMs, {
-            success: true,
-            stdout: `${proposal.plan_name} · параметров: ${proposal.changes.length}`,
-            stderr: "",
-            executed_cmd: `propose_ai_power_plan(${goal})`,
-          });
+          if (proposal.topology) {
+            setCpuTopology(proposal.topology);
+          }
+          const warnText = proposal.warnings?.join(" ") ?? "";
+          appendLog(
+            `AI Power Plan (${goal})`,
+            durationMs,
+            {
+              success: true,
+              stdout: `${proposal.plan_name} · параметров: ${proposal.changes.length}`,
+              stderr: warnText,
+              executed_cmd: `propose_ai_power_plan(${goal})`,
+            },
+            warnText ? "warn" : "ok"
+          );
         }
       } catch (error) {
         const durationMs = performance.now() - start;
@@ -1331,12 +1403,16 @@ export default function App() {
           {activeTab === "power" ? (
             <PowerView
               specs={hardware}
+              topology={cpuTopology}
               aiConfig={aiConfig}
               aiProviders={aiProviders}
               powerPlanState={powerPlanState}
               powerPlanProposal={powerPlanProposal}
               powerPlanBusy={powerPlanBusy}
               powerPlanError={powerPlanError}
+              onProposeOfflinePowerPlan={(goal) =>
+                void handleProposeOfflinePowerPlan(goal)
+              }
               onProposePowerPlan={(goal, comment) =>
                 void handleProposePowerPlan(goal, comment)
               }
