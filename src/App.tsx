@@ -210,7 +210,12 @@ export default function App() {
       level?: ConsoleLogLevel
     ) => {
       const resolvedLevel: ConsoleLogLevel =
-        level ?? (result.success ? "ok" : "err");
+        level ??
+        (!result.success
+          ? "err"
+          : result.stderr.trim().length > 0
+            ? "warn"
+            : "ok");
       const entry: ConsoleLogEntry = {
         id: createLogId(),
         timestamp: formatTime(new Date()),

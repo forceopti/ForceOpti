@@ -122,9 +122,9 @@
   {
     "id": "system_svchost_merge",
     "title": "Группировка процессов svchost.exe",
-    "description": "Объединяет разрозненные процессы svchost.exe в общие контейнеры под объём установленной ОЗУ (существенно снижает число фоновых процессов Windows).",
+    "description": "Объединяет разрозненные процессы svchost.exe в общие контейнеры под объём установленной ОЗУ. На ПК с 16–32 ГБ ОЗУ эффект обычно минимален, а при сбое одной службы может перезапуститься весь общий контейнер svchost.",
     "category": "System",
-    "risk": "safe",
+    "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": true,
     "apply_cmd": "$ramKb = [uint64][Math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB); if ($ramKb -gt 0xFFFFFFFF) { $ramKb = [uint64]0xFFFFFFFF }; $val = [uint32]$ramKb; $hex = '0x' + $val.ToString('x'); reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\" /v SvcHostSplitThresholdInKB /t REG_DWORD /d $hex /f | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"reg.exe завершился с кодом $LASTEXITCODE. Требуются права администратора.\" }; Write-Output \"SvcHostSplitThresholdInKB установлен: $val KB\"",

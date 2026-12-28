@@ -67,6 +67,9 @@ $slotsTotal = if ($arr -and $arr.MemoryDevices) { [uint32]$arr.MemoryDevices } e
 $ramSpeed = if ($speeds.Count -gt 0) { [uint32](($speeds | Measure-Object -Maximum).Maximum) } else { [uint32]0 }
 $ramDdr = if ($ddrTypes.Count -gt 0) { $ddrTypes[0] } else { '' }
 
+$board = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1
+$boardProduct = if ($board -and $board.Product) { $board.Product.Trim() } else { '' }
+
 $nvMemText = $null
 if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
   $nvOut = @(nvidia-smi -q -d MEMORY 2>$null)
@@ -92,6 +95,7 @@ $out = [pscustomobject]@{
   ram_speed_mts = $ramSpeed
   ram_slots_used = $slotsUsed
   ram_slots_total = $slotsTotal
+  board_product = $boardProduct
   nvidia_smi_memory_output = $nvMemText
   active_power_scheme = $activeScheme
 }
@@ -128,6 +132,8 @@ pub struct RawDiagnosticsSnapshot {
     pub ram_slots_used: u32,
     #[serde(default)]
     pub ram_slots_total: u32,
+    #[serde(default)]
+    pub board_product: String,
     #[serde(default)]
     pub nvidia_smi_memory_output: Option<String>,
     #[serde(default)]
@@ -347,11 +353,46 @@ pub fn eval_monitor_refresh(current_hz: Option<u32>, max_hz: Option<u32>) -> Dia
     }
 }
 
+pub fn is_h610_chipset(board_product: &str) -> bool {
+    let bytes = board_product.as_bytes();
+    if bytes.len() < 4 {
+        return false;
+    }
+    for i in 0..=bytes.len() - 4 {
+        let is_match = (bytes[i] == b'h' || bytes[i] == b'H')
+            && bytes[i + 1] == b'6'
+            && bytes[i + 2] == b'1'
+            && bytes[i + 3] == b'0';
+        if !is_match {
+            continue;
+        }
+        let left_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if !left_ok {
+            continue;
+        }
+        let after = i + 4;
+        let right_ok = if after >= bytes.len() {
+            true
+        } else if !bytes[after].is_ascii_alphanumeric() {
+            true
+        } else if matches!(bytes[after], b'm' | b'M' | b'i' | b'I') {
+            after + 1 >= bytes.len() || !bytes[after + 1].is_ascii_alphanumeric()
+        } else {
+            false
+        };
+        if right_ok {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn eval_ram_xmp_channels(
     ddr_type: &str,
     speed_mts: u32,
     slots_used: u32,
     slots_total: u32,
+    board_product: &str,
 ) -> DiagnosticItem {
     if slots_used == 0 || speed_mts == 0 {
         return DiagnosticItem {
@@ -372,9 +413,11 @@ pub fn eval_ram_xmp_channels(
         ddr_upper.as_str()
     };
 
+    let h610 = is_h610_chipset(board_product);
     let is_single_channel = slots_used == 1;
     let is_ddr5_jedec = ddr_upper == "DDR5" && speed_mts <= 4800;
     let is_ddr4_jedec = ddr_upper == "DDR4" && speed_mts <= 2400;
+    let is_h610_ddr5_4800_limit = h610 && ddr_upper == "DDR5" && speed_mts == 4800;
 
     let slots_label = if slots_total >= slots_used {
         format!("{slots_used}/{slots_total} слот.")
@@ -384,7 +427,7 @@ pub fn eval_ram_xmp_channels(
     let current_value = format!("{ddr_display} {speed_mts} MT/s · {slots_label}");
 
     let mut issues = Vec::new();
-    if is_ddr5_jedec {
+    if is_ddr5_jedec && !is_h610_ddr5_4800_limit {
         issues.push("DDR5 на базовых 4800 MT/s (вероятно, выключен XMP/EXPO)");
     } else if is_ddr4_jedec {
         issues.push("DDR4 на базовых 2133–2400 MT/s (вероятно, выключен XMP/DOCP)");
@@ -401,6 +444,16 @@ pub fn eval_ram_xmp_channels(
             current_value,
             summary_ru: format!("{}.", issues.join("; ")),
             where_to_fix: "BIOS · XMP / EXPO и слоты A2/B2".to_string(),
+        }
+    } else if is_h610_ddr5_4800_limit {
+        DiagnosticItem {
+            id: "ram_xmp".to_string(),
+            title: "ОЗУ: XMP/EXPO и каналы".to_string(),
+            status: DiagnosticStatus::Ok,
+            current_value,
+            summary_ru: "На чипсете H610 XMP/разгон ОЗУ выше штатного лимита JEDEC процессора не поддерживается; память работает в двухканальном режиме."
+                .to_string(),
+            where_to_fix: "BIOS".to_string(),
         }
     } else {
         DiagnosticItem {
@@ -657,6 +710,7 @@ pub fn build_diagnostics_from_snapshot<S: AsRef<str>>(
             snapshot.ram_speed_mts,
             snapshot.ram_slots_used,
             snapshot.ram_slots_total,
+            &snapshot.board_product,
         ),
         eval_resizable_bar(snapshot.nvidia_smi_memory_output.as_deref()),
         eval_active_power_scheme(snapshot.active_power_scheme.as_deref()),
@@ -687,8 +741,14 @@ pub fn build_diagnostics_from_snapshot<S: AsRef<str>>(
 
 pub fn run_system_diagnostics() -> Result<SystemDiagnostics, String> {
     let raw_json = powershell::run_powershell_raw(DIAGNOSTICS_COLLECT_SCRIPT)?;
-    let snapshot: RawDiagnosticsSnapshot = serde_json::from_str(&raw_json)
+    let mut snapshot: RawDiagnosticsSnapshot = serde_json::from_str(&raw_json)
         .map_err(|err| format!("Не удалось разобрать результаты диагностики: {err}"))?;
+
+    if snapshot.board_product.trim().is_empty() {
+        if let Some(specs) = crate::hardware::get_cached_hardware_specs() {
+            snapshot.board_product = specs.board.product;
+        }
+    }
 
     let sys = System::new_with_specifics(
         RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
@@ -777,26 +837,55 @@ mod tests {
 
     #[test]
     fn eval_ram_xmp_warns_on_jedec_ddr5_ddr4_and_single_channel() {
-        let ddr5_base = eval_ram_xmp_channels("DDR5", 4800, 2, 4);
+        let ddr5_base = eval_ram_xmp_channels("DDR5", 4800, 2, 4, "PRO B760M-A");
         assert_eq!(ddr5_base.status, DiagnosticStatus::Warn);
         assert!(ddr5_base.summary_ru.contains("XMP/EXPO"));
 
-        let ddr4_base = eval_ram_xmp_channels("DDR4", 2133, 2, 4);
+        let ddr4_base = eval_ram_xmp_channels("DDR4", 2133, 2, 4, "");
         assert_eq!(ddr4_base.status, DiagnosticStatus::Warn);
         assert!(ddr4_base.summary_ru.contains("2133"));
 
-        let ddr4_2400 = eval_ram_xmp_channels("DDR4", 2400, 2, 4);
+        let ddr4_2400 = eval_ram_xmp_channels("DDR4", 2400, 2, 4, "PRO B660M-A");
         assert_eq!(ddr4_2400.status, DiagnosticStatus::Warn);
 
-        let single_ch = eval_ram_xmp_channels("DDR5", 6000, 1, 4);
+        let single_ch = eval_ram_xmp_channels("DDR5", 6000, 1, 4, "ROG STRIX Z790-F");
         assert_eq!(single_ch.status, DiagnosticStatus::Warn);
         assert!(single_ch.summary_ru.contains("одноканальный"));
 
-        let ok_ddr5 = eval_ram_xmp_channels("DDR5", 6000, 2, 4);
+        let ok_ddr5 = eval_ram_xmp_channels("DDR5", 6000, 2, 4, "PRO B760M-A");
         assert_eq!(ok_ddr5.status, DiagnosticStatus::Ok);
 
-        let na = eval_ram_xmp_channels("", 0, 0, 0);
+        let na = eval_ram_xmp_channels("", 0, 0, 0, "");
         assert_eq!(na.status, DiagnosticStatus::Na);
+    }
+
+    #[test]
+    fn eval_ram_xmp_respects_h610_ddr5_4800_limit_and_boundaries() {
+        assert!(is_h610_chipset("PRO H610M-G (MS-7D46)"));
+        assert!(is_h610_chipset("PRIME H610M-K D4"));
+        assert!(is_h610_chipset("H610I-PLUS"));
+        assert!(is_h610_chipset("H610"));
+        assert!(!is_h610_chipset("PRO H6100M"));
+        assert!(!is_h610_chipset("XH610M"));
+        assert!(!is_h610_chipset("PRO B760M-A"));
+        assert!(!is_h610_chipset(""));
+
+        let h610_dual = eval_ram_xmp_channels("DDR5", 4800, 2, 2, "PRO H610M-G (MS-7D46)");
+        assert_eq!(h610_dual.status, DiagnosticStatus::Ok);
+        assert!(h610_dual.summary_ru.contains("H610"));
+
+        let h610_single = eval_ram_xmp_channels("DDR5", 4800, 1, 2, "PRO H610M-G (MS-7D46)");
+        assert_eq!(h610_single.status, DiagnosticStatus::Warn);
+        assert!(h610_single.summary_ru.contains("одноканальный"));
+
+        let b760_dual = eval_ram_xmp_channels("DDR5", 4800, 2, 4, "PRO B760M-A WIFI");
+        assert_eq!(b760_dual.status, DiagnosticStatus::Warn);
+
+        let unknown_dual = eval_ram_xmp_channels("DDR5", 4800, 2, 2, "");
+        assert_eq!(unknown_dual.status, DiagnosticStatus::Warn);
+
+        let h610_ddr4_2400 = eval_ram_xmp_channels("DDR4", 2400, 2, 2, "PRIME H610M-K D4");
+        assert_eq!(h610_ddr4_2400.status, DiagnosticStatus::Warn);
     }
 
     #[test]
