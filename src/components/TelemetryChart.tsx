@@ -11,10 +11,9 @@ export interface TelemetryChartProps {
 }
 
 const MAX_SAMPLES = 60;
-const SVG_HEIGHT = 196;
-const PAD_LEFT = 36;
-const PAD_RIGHT = 12;
-const PAD_TOP = 12;
+const PAD_LEFT = 38;
+const PAD_RIGHT = 14;
+const PAD_TOP = 14;
 const PAD_BOTTOM = 24;
 const Y_TICKS = [0, 25, 50, 75, 100];
 const X_TICKS = [
@@ -29,29 +28,55 @@ function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
+function buildSmoothPath(points: { x: number; y: number }[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) {
+    return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  }
+
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
 export function TelemetryChart({ history }: TelemetryChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [svgWidth, setSvgWidth] = useState(680);
+  const [size, setSize] = useState({ width: 680, height: 220 });
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
 
-    const updateWidth = () => {
-      const next = Math.round(el.clientWidth);
-      if (next > 120) {
-        setSvgWidth(next);
+    const updateSize = () => {
+      const nextW = Math.round(el.clientWidth);
+      const nextH = Math.round(el.clientHeight);
+      if (nextW > 120 && nextH > 100) {
+        setSize({ width: nextW, height: nextH });
       }
     };
 
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
+  const svgWidth = size.width;
+  const svgHeight = size.height;
   const plotW = Math.max(10, svgWidth - PAD_LEFT - PAD_RIGHT);
-  const plotH = Math.max(10, SVG_HEIGHT - PAD_TOP - PAD_BOTTOM);
+  const plotH = Math.max(10, svgHeight - PAD_TOP - PAD_BOTTOM);
   const stepX = plotW / (MAX_SAMPLES - 1);
 
   const visible = history.slice(-MAX_SAMPLES);
@@ -70,6 +95,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
   const cpuPoints = visible.map((sample, idx) => ({
     x: toX(idx),
     y: toY(sample.cpu),
+    val: clampPercent(sample.cpu),
   }));
 
   const ramPoints = visible.map((sample, idx) => ({
@@ -77,24 +103,13 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
     y: toY(sample.ramPercent),
   }));
 
-  const cpuLine = cpuPoints
-    .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
-    .join(" ");
-  const ramLine = ramPoints
-    .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
-    .join(" ");
-
+  const cpuCurve = buildSmoothPath(cpuPoints);
+  const ramCurve = buildSmoothPath(ramPoints);
   const baselineY = PAD_TOP + plotH;
+
   const cpuAreaPath =
     cpuPoints.length >= 2
-      ? [
-          `M ${cpuPoints[0].x.toFixed(1)} ${baselineY.toFixed(1)}`,
-          ...cpuPoints.map(
-            (pt) => `L ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`
-          ),
-          `L ${cpuPoints[cpuPoints.length - 1].x.toFixed(1)} ${baselineY.toFixed(1)}`,
-          "Z",
-        ].join(" ")
+      ? `${cpuCurve} L ${cpuPoints[cpuPoints.length - 1].x.toFixed(1)} ${baselineY.toFixed(1)} L ${cpuPoints[0].x.toFixed(1)} ${baselineY.toFixed(1)} Z`
       : "";
 
   const lastCpuPoint =
@@ -102,51 +117,81 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
   const lastRamPoint =
     ramPoints.length > 0 ? ramPoints[ramPoints.length - 1] : null;
 
+  const y100 = toY(100);
+  const y80 = toY(80);
+  const isCpuPeak = latest ? clampPercent(latest.cpu) > 80 : false;
+
   return (
-    <section className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] p-4 flex flex-col flex-1 min-w-0">
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-        <div className="space-y-1">
-          <h2 className="text-[14px] font-medium text-[#EDEDED] leading-tight">
-            Нагрузка в реальном времени
+    <section className="bg-surface-container rounded-[24px] p-5 flex flex-col flex-1 min-h-0 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
+        <div>
+          <h2 className="text-[14px] font-semibold text-on-surface leading-tight">
+            Телеметрия нагрузки
           </h2>
-          <p className="font-mono tabular-nums text-[12px] text-[#71717A] leading-none">
+          <p className="font-mono tabular-nums text-[11px] text-on-surface-variant mt-0.5">
             Окно 90 сек · шаг 1.5 сек
           </p>
         </div>
 
-        <div className="flex items-center gap-4 font-mono tabular-nums text-[12px]">
-          <div className="inline-flex items-center gap-2">
+        <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
+          <div className="h-7 px-3 rounded-full bg-surface-high inline-flex items-center gap-2">
             <span
               aria-hidden="true"
-              className="w-3 h-[2px] bg-[#B8FF00] inline-block"
+              className="w-2.5 h-[2.5px] rounded-full bg-primary inline-block"
             />
-            <span className="text-[#A1A1AA]">CPU</span>
-            <span className="text-[#EDEDED] min-w-[44px] text-right">
+            <span className="text-on-surface-variant">CPU</span>
+            <span className={isCpuPeak ? "text-error font-semibold" : "text-on-surface font-semibold"}>
               {latest ? `${clampPercent(latest.cpu).toFixed(1)}%` : "—"}
             </span>
           </div>
-          <div className="inline-flex items-center gap-2">
+
+          <div className="h-7 px-3 rounded-full bg-surface-high inline-flex items-center gap-2">
             <span
               aria-hidden="true"
-              className="w-3 border-t border-dashed border-[#71717A] inline-block"
+              className="w-2.5 border-t-[1.5px] border-dashed border-on-surface-variant inline-block"
             />
-            <span className="text-[#A1A1AA]">RAM</span>
-            <span className="text-[#A1A1AA] min-w-[44px] text-right">
+            <span className="text-on-surface-variant">RAM</span>
+            <span className="text-on-surface font-semibold">
               {latest ? `${clampPercent(latest.ramPercent).toFixed(1)}%` : "—"}
             </span>
+          </div>
+
+          <div className="h-7 px-2.5 rounded-full bg-error-container/70 text-error inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full bg-error inline-block"
+            />
+            <span>&gt;80%</span>
           </div>
         </div>
       </div>
 
-      <div ref={containerRef} className="w-full h-[196px] relative">
+      <div ref={containerRef} className="w-full flex-1 min-h-[140px] relative">
         <svg
           width="100%"
-          height={SVG_HEIGHT}
-          viewBox={`0 0 ${svgWidth} ${SVG_HEIGHT}`}
+          height="100%"
+          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           role="img"
           aria-label="График загрузки CPU и памяти RAM за последние 90 секунд"
-          className="block w-full h-[196px]"
+          className="block w-full h-full"
         >
+          <defs>
+            <linearGradient id="m3-cpu-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--md-primary)" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="var(--md-primary)" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          <rect
+            x={PAD_LEFT}
+            y={y100}
+            width={plotW}
+            height={Math.max(0, y80 - y100)}
+            rx={4}
+            fill="var(--md-error)"
+            fillOpacity={0.07}
+          />
+
           {Y_TICKS.map((tick) => {
             const y = Math.round(toY(tick)) + 0.5;
             return (
@@ -156,15 +201,16 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
                   y1={y}
                   x2={PAD_LEFT + plotW}
                   y2={y}
-                  stroke="#1D1D21"
+                  stroke="var(--md-outline-variant)"
+                  strokeOpacity={0.55}
                   strokeWidth={1}
                 />
                 <text
                   x={0}
                   y={y + 3}
-                  fill="#71717A"
+                  fill="var(--md-on-surface-variant)"
                   fontSize="10"
-                  fontFamily="JetBrains Mono, ui-monospace, Consolas, monospace"
+                  fontFamily="JetBrains Mono, Consolas, ui-monospace, monospace"
                 >
                   {tick}%
                 </text>
@@ -172,55 +218,58 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
             );
           })}
 
+          <line
+            x1={PAD_LEFT}
+            y1={Math.round(y80) + 0.5}
+            x2={PAD_LEFT + plotW}
+            y2={Math.round(y80) + 0.5}
+            stroke="var(--md-error)"
+            strokeOpacity={0.5}
+            strokeWidth={1}
+            strokeDasharray="4 4"
+          />
+
           {X_TICKS.map(({ ratio, label }) => {
             const x = Math.round(PAD_LEFT + plotW * ratio) + 0.5;
             const anchor =
               ratio === 0 ? "start" : ratio === 1 ? "end" : "middle";
             return (
-              <g key={label}>
-                <line
-                  x1={x}
-                  y1={PAD_TOP}
-                  x2={x}
-                  y2={PAD_TOP + plotH}
-                  stroke="#1D1D21"
-                  strokeWidth={1}
-                />
-                <text
-                  x={x}
-                  y={SVG_HEIGHT - 6}
-                  textAnchor={anchor}
-                  fill="#71717A"
-                  fontSize="10"
-                  fontFamily="JetBrains Mono, ui-monospace, Consolas, monospace"
-                >
-                  {label}
-                </text>
-              </g>
+              <text
+                key={label}
+                x={x}
+                y={svgHeight - 6}
+                textAnchor={anchor}
+                fill="var(--md-on-surface-variant)"
+                fontSize="10"
+                fontFamily="JetBrains Mono, Consolas, ui-monospace, monospace"
+              >
+                {label}
+              </text>
             );
           })}
 
           {cpuAreaPath ? (
-            <path d={cpuAreaPath} fill="rgba(184, 255, 0, 0.06)" />
+            <path d={cpuAreaPath} fill="url(#m3-cpu-area)" />
           ) : null}
 
           {ramPoints.length >= 2 ? (
-            <polyline
-              points={ramLine}
+            <path
+              d={ramCurve}
               fill="none"
-              stroke="#71717A"
+              stroke="var(--md-on-surface-variant)"
               strokeWidth={1.5}
-              strokeDasharray="3 3"
-              strokeLinejoin="round"
+              strokeDasharray="4 4"
+              strokeLinecap="round"
             />
           ) : null}
 
           {cpuPoints.length >= 2 ? (
-            <polyline
-              points={cpuLine}
+            <path
+              d={cpuCurve}
               fill="none"
-              stroke="#B8FF00"
-              strokeWidth={1.5}
+              stroke="var(--md-primary)"
+              strokeWidth={2.25}
+              strokeLinecap="round"
               strokeLinejoin="round"
             />
           ) : null}
@@ -229,8 +278,8 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
             <circle
               cx={lastRamPoint.x}
               cy={lastRamPoint.y}
-              r={2.5}
-              fill="#A1A1AA"
+              r={3}
+              fill="var(--md-on-surface-variant)"
             />
           ) : null}
 
@@ -238,8 +287,8 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
             <circle
               cx={lastCpuPoint.x}
               cy={lastCpuPoint.y}
-              r={3}
-              fill="#B8FF00"
+              r={4}
+              fill={lastCpuPoint.val > 80 ? "var(--md-error)" : "var(--md-primary)"}
             />
           ) : null}
 
@@ -248,9 +297,9 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
               x={PAD_LEFT + plotW / 2}
               y={PAD_TOP + plotH / 2}
               textAnchor="middle"
-              fill="#71717A"
+              fill="var(--md-on-surface-variant)"
               fontSize="12"
-              fontFamily="JetBrains Mono, ui-monospace, Consolas, monospace"
+              fontFamily="JetBrains Mono, Consolas, ui-monospace, monospace"
             >
               Ожидание данных...
             </text>

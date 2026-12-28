@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ApiConfigModal } from "./components/ApiConfigModal";
 import { CleanerView } from "./components/CleanerView";
 import { ConsoleView } from "./components/ConsoleView";
 import { DashboardView } from "./components/DashboardView";
-import { Sidebar } from "./components/Sidebar";
+import { PowerView } from "./components/PowerView";
 import { SystemView } from "./components/SystemView";
 import type { TelemetrySample } from "./components/TelemetryChart";
 import { Titlebar } from "./components/Titlebar";
@@ -128,6 +129,7 @@ export default function App() {
     provider_keys: {},
     provider_models: {},
   });
+  const [apiModalOpen, setApiModalOpen] = useState(false);
   const [cleanerAnalyzing, setCleanerAnalyzing] = useState(false);
   const [cleanerKilling, setCleanerKilling] = useState(false);
   const [cleanerAnalysis, setCleanerAnalysis] =
@@ -136,7 +138,7 @@ export default function App() {
   const [selectedProcessNames, setSelectedProcessNames] = useState<Set<string>>(
     () => new Set()
   );
-  const [theme, setTheme] = useState<UiTheme>("matte");
+  const [theme, setTheme] = useState<UiTheme>("dark");
   const [hardware, setHardware] = useState<HardwareSpecs | null>(null);
   const [hardwareLoading, setHardwareLoading] = useState(false);
   const [hardwareError, setHardwareError] = useState<string | null>(null);
@@ -154,15 +156,10 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const previewMode = !isTauriRuntime();
-  const activeTabRef = useRef<NavTab>(activeTab);
   const pollInFlightRef = useRef(false);
   const presetRunningRef = useRef(false);
   const mountedRef = useRef(true);
   const toastTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    activeTabRef.current = activeTab;
-  }, [activeTab]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -214,7 +211,7 @@ export default function App() {
         const next = [entry, ...prev];
         return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
       });
-      if (resolvedLevel === "err" && activeTabRef.current !== "console") {
+      if (resolvedLevel === "err") {
         setUnreadError(true);
         setDrawerOpen(true);
       }
@@ -248,9 +245,10 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    let intervalId: number | null = null;
 
     const pollStats = async () => {
-      if (pollInFlightRef.current || cancelled) return;
+      if (pollInFlightRef.current || cancelled || document.hidden) return;
       pollInFlightRef.current = true;
       try {
         const next = await getSystemStats();
@@ -281,14 +279,36 @@ export default function App() {
       }
     };
 
-    void pollStats();
-    const intervalId = window.setInterval(() => {
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (cancelled || document.hidden || intervalId !== null) return;
       void pollStats();
-    }, POLL_INTERVAL_MS);
+      intervalId = window.setInterval(() => {
+        void pollStats();
+      }, POLL_INTERVAL_MS);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        startPolling();
+      }
+    };
+
+    startPolling();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      stopPolling();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
 
@@ -304,7 +324,7 @@ export default function App() {
     void getUiPrefs()
       .then((prefs) => {
         if (mountedRef.current) {
-          setTheme(prefs.theme);
+          setTheme(prefs.theme === "light" ? "light" : "dark");
         }
       })
       .catch(() => {});
@@ -348,12 +368,19 @@ export default function App() {
       });
   }, []);
 
-  const handleSelectTab = useCallback((tab: NavTab) => {
-    setActiveTab(tab);
-    if (tab === "console") {
-      setUnreadError(false);
-      setDrawerOpen(false);
-    }
+  const handleOpenDrawer = useCallback(() => {
+    setDrawerOpen(true);
+    setUnreadError(false);
+  }, []);
+
+  const handleToggleDrawer = useCallback(() => {
+    setDrawerOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setUnreadError(false);
+      }
+      return next;
+    });
   }, []);
 
   const handleToggleTweak = useCallback(
@@ -772,65 +799,56 @@ export default function App() {
     [showToast]
   );
 
-  const handleAnalyzeProcesses = useCallback(
-    async (draftConfig?: AiConfig) => {
-      if (cleanerAnalyzing || cleanerKilling) return;
-      setCleanerAnalyzing(true);
-      setCleanerError(null);
-      const start = performance.now();
+  const handleAnalyzeProcesses = useCallback(async () => {
+    if (cleanerAnalyzing || cleanerKilling) return;
+    setCleanerAnalyzing(true);
+    setCleanerError(null);
+    const start = performance.now();
 
-      try {
-        if (cleanerMode === "ai" && draftConfig) {
-          await saveAiConfig(draftConfig);
-          if (mountedRef.current) {
-            setAiConfig(draftConfig);
+    try {
+      const result = await analyzeProcesses(cleanerMode);
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        setCleanerAnalysis(result);
+        const defaultSelected = new Set<string>(
+          result.recommendations
+            .filter((item) => item.verdict === "safe_kill")
+            .map((item) => item.name)
+        );
+        setSelectedProcessNames(defaultSelected);
+        appendLog(
+          `Анализ процессов (${cleanerMode === "ai" ? "AI" : "Offline"})`,
+          durationMs,
+          {
+            success: true,
+            stdout: result.summary_note,
+            stderr: "",
+            executed_cmd: `analyze_processes(${cleanerMode})`,
           }
-        }
-        const result = await analyzeProcesses(cleanerMode);
-        const durationMs = performance.now() - start;
-        if (mountedRef.current) {
-          setCleanerAnalysis(result);
-          const defaultSelected = new Set<string>(
-            result.recommendations
-              .filter((item) => item.verdict === "safe_kill")
-              .map((item) => item.name)
-          );
-          setSelectedProcessNames(defaultSelected);
-          appendLog(
-            `Анализ процессов (${cleanerMode === "ai" ? "AI" : "Offline"})`,
-            durationMs,
-            {
-              success: true,
-              stdout: result.summary_note,
-              stderr: "",
-              executed_cmd: `analyze_processes(${cleanerMode})`,
-            }
-          );
-        }
-      } catch (error) {
-        const durationMs = performance.now() - start;
-        const msg = toErrorMessage(error);
-        if (mountedRef.current) {
-          setCleanerError(msg);
-          appendLog(
-            `Анализ процессов (${cleanerMode === "ai" ? "AI" : "Offline"})`,
-            durationMs,
-            {
-              success: false,
-              stdout: "",
-              stderr: msg,
-              executed_cmd: `analyze_processes(${cleanerMode})`,
-            }
-          );
-        }
-      } finally {
-        if (mountedRef.current) {
-          setCleanerAnalyzing(false);
-        }
+        );
       }
-    },
-    [appendLog, cleanerAnalyzing, cleanerKilling, cleanerMode]
-  );
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        setCleanerError(msg);
+        appendLog(
+          `Анализ процессов (${cleanerMode === "ai" ? "AI" : "Offline"})`,
+          durationMs,
+          {
+            success: false,
+            stdout: "",
+            stderr: msg,
+            executed_cmd: `analyze_processes(${cleanerMode})`,
+          }
+        );
+      }
+    } finally {
+      if (mountedRef.current) {
+        setCleanerAnalyzing(false);
+      }
+    }
+  }, [appendLog, cleanerAnalyzing, cleanerKilling, cleanerMode]);
 
   const handleToggleProcessSelect = useCallback((name: string) => {
     setSelectedProcessNames((prev) => {
@@ -1051,31 +1069,27 @@ export default function App() {
         const verifiedCount = toggles.filter(
           (t) => t.verify_status === "VERIFIED"
         ).length;
-        const driftCount = toggles.filter(
-          (t) => t.verify_status === "DRIFT"
-        ).length;
+        const drift = toggles.filter((t) => t.verify_status === "DRIFT").length;
         const preCount = toggles.filter(
           (t) => t.verify_status === "PRE_EXISTING"
         ).length;
-        const summary = `VERIFIED: ${verifiedCount}, DRIFT: ${driftCount}, PRE-EXISTING: ${preCount}`;
+        const summary = `VERIFIED: ${verifiedCount}, DRIFT: ${drift}, PRE-EXISTING: ${preCount}`;
         appendLog(
           "Аудит твиков (Verify)",
           durationMs,
           {
-            success: driftCount === 0,
+            success: drift === 0,
             stdout: summary,
             stderr:
-              driftCount > 0
-                ? `Обнаружен дрейф настроек в системе: ${driftCount}`
-                : "",
+              drift > 0 ? `Обнаружен дрейф настроек в системе: ${drift}` : "",
             executed_cmd: "verify_tweaks",
           },
-          driftCount > 0 ? "warn" : "ok"
+          drift > 0 ? "warn" : "ok"
         );
         showToast(
-          driftCount === 0,
-          driftCount > 0
-            ? `Verify: обнаружен дрейф (${driftCount})`
+          drift === 0,
+          drift > 0
+            ? `Verify: обнаружен дрейф (${drift})`
             : `Verify: проверено (${verifiedCount} активно)`
         );
       }
@@ -1215,254 +1229,255 @@ export default function App() {
   }, [appendLog, powerPlanBusy, showToast]);
 
   const toggleTweaks = tweaks.filter((t) => t.kind === "toggle");
-  const appliedCount = toggleTweaks.filter((t) => t.enabled).length;
+  const driftCount = toggleTweaks.filter(
+    (t) => t.verify_status === "DRIFT"
+  ).length;
+  const activePreset = aiProviders.find(
+    (p) => p.id === (aiConfig.provider_id || "gemini")
+  );
+  const isAiConfigured =
+    activePreset && !activePreset.requires_key
+      ? true
+      : aiConfig.api_key.trim().length > 0;
   const lastLog = logs.length > 0 ? logs[0] : null;
-  const showDrawerBar = activeTab !== "console";
 
   return (
-    <div className="fo-app-shell h-screen w-screen overflow-hidden bg-[#09090B] text-[#EDEDED] flex flex-col">
+    <div className="h-screen w-screen overflow-hidden bg-surface text-on-surface flex flex-col">
       <Titlebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
         isAdmin={stats.is_admin}
+        driftCount={driftCount}
+        isAiConfigured={isAiConfigured}
         restoreBusy={restoreBusy}
         theme={theme}
         onChangeTheme={handleChangeTheme}
         onCreateRestorePoint={() => void handleCreateRestorePoint()}
-        onOpenDrawer={() => setDrawerOpen(true)}
+        onOpenApiConfig={() => setApiModalOpen(true)}
         isPreviewMode={previewMode}
       />
 
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <Sidebar
-          activeTab={activeTab}
-          onSelectTab={handleSelectTab}
-          appliedCount={appliedCount}
-          totalTweaks={toggleTweaks.length}
-          logCount={logs.length}
-          hasRecentError={unreadError}
-          stats={stats}
-        />
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden">
+        <main
+          className={
+            activeTab === "dashboard"
+              ? "flex-1 min-h-0 flex flex-col overflow-hidden"
+              : "flex-1 min-h-0 overflow-y-auto"
+          }
+        >
+          {activeTab === "dashboard" ? (
+            <DashboardView
+              stats={stats}
+              history={history}
+              tweaks={tweaks}
+              tweaksLoading={tweaksLoading}
+              lastLog={lastLog}
+              restartBusy={restartBusy}
+              onRestartAsAdmin={() => void handleRestartAsAdmin()}
+              onRescanSystem={() => void handleRescanSystem()}
+              onNavigateTweaks={() => setActiveTab("tweaks")}
+              onOpenConsoleDrawer={handleOpenDrawer}
+            />
+          ) : null}
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden">
-          <main
-            className={
-              activeTab === "console"
-                ? "flex-1 min-h-0 overflow-hidden"
-                : "flex-1 min-h-0 overflow-y-auto"
-            }
+          {activeTab === "system" ? (
+            <SystemView
+              specs={hardware}
+              specsLoading={hardwareLoading}
+              specsError={hardwareError}
+              onRefreshSpecs={() => void handleRefreshHardware()}
+            />
+          ) : null}
+
+          {activeTab === "tweaks" ? (
+            <TweaksView
+              tweaks={tweaks}
+              loading={tweaksLoading}
+              verifying={tweaksVerifying}
+              busyIds={busyTweakIds}
+              isAdmin={stats.is_admin}
+              hardware={hardware}
+              actionResults={actionResults}
+              presetProgress={presetProgress}
+              onToggleTweak={(tweak) => void handleToggleTweak(tweak)}
+              onRunActionTweak={(tweak) => void handleRunActionTweak(tweak)}
+              onApplySafePreset={() => void handleApplySafePreset()}
+              onRevertAll={() => void handleRevertAll()}
+              onRefresh={() => void loadTweaks()}
+              onVerifyTweaks={() => void handleVerifyTweaks()}
+              onRefreshBaseline={() => void handleRefreshBaseline()}
+            />
+          ) : null}
+
+          {activeTab === "power" ? (
+            <PowerView
+              specs={hardware}
+              aiConfig={aiConfig}
+              aiProviders={aiProviders}
+              powerPlanState={powerPlanState}
+              powerPlanProposal={powerPlanProposal}
+              powerPlanBusy={powerPlanBusy}
+              powerPlanError={powerPlanError}
+              onProposePowerPlan={(goal, comment) =>
+                void handleProposePowerPlan(goal, comment)
+              }
+              onApplyPowerPlan={(proposal) =>
+                void handleApplyPowerPlan(proposal)
+              }
+              onRevertPowerPlan={() => void handleRevertPowerPlan()}
+              onDiscardProposal={() => setPowerPlanProposal(null)}
+              onOpenApiConfig={() => setApiModalOpen(true)}
+            />
+          ) : null}
+
+          {activeTab === "cleaner" ? (
+            <CleanerView
+              mode={cleanerMode}
+              onChangeMode={setCleanerMode}
+              providers={aiProviders}
+              aiConfig={aiConfig}
+              onOpenApiConfig={() => setApiModalOpen(true)}
+              drawerOpen={drawerOpen}
+              analyzing={cleanerAnalyzing}
+              killing={cleanerKilling}
+              analysis={cleanerAnalysis}
+              analysisError={cleanerError}
+              selectedNames={selectedProcessNames}
+              onToggleSelect={handleToggleProcessSelect}
+              onToggleSelectAll={handleToggleProcessSelectAll}
+              onAnalyze={() => void handleAnalyzeProcesses()}
+              onKillSelected={handleKillSelectedProcesses}
+            />
+          ) : null}
+        </main>
+
+        {toast ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className={[
+              "absolute right-4 z-20 max-w-[400px] rounded-full bg-surface-highest px-4 py-2 flex items-center gap-2.5 transition-opacity duration-150",
+              drawerOpen ? "bottom-[268px]" : "bottom-12",
+            ].join(" ")}
           >
-            {activeTab === "dashboard" ? (
-              <DashboardView
-                stats={stats}
-                history={history}
-                tweaks={tweaks}
-                tweaksLoading={tweaksLoading}
-                lastLog={lastLog}
-                restartBusy={restartBusy}
-                onRestartAsAdmin={() => void handleRestartAsAdmin()}
-                onRescanSystem={() => void handleRescanSystem()}
-                onNavigateTweaks={() => handleSelectTab("tweaks")}
-                onNavigateConsole={() => handleSelectTab("console")}
-              />
-            ) : null}
-
-            {activeTab === "system" ? (
-              <SystemView
-                specs={hardware}
-                specsLoading={hardwareLoading}
-                specsError={hardwareError}
-                onRefreshSpecs={() => void handleRefreshHardware()}
-                powerPlanState={powerPlanState}
-                powerPlanProposal={powerPlanProposal}
-                powerPlanBusy={powerPlanBusy}
-                powerPlanError={powerPlanError}
-                onProposePowerPlan={(goal, comment) =>
-                  void handleProposePowerPlan(goal, comment)
-                }
-                onApplyPowerPlan={(proposal) =>
-                  void handleApplyPowerPlan(proposal)
-                }
-                onRevertPowerPlan={() => void handleRevertPowerPlan()}
-                onDiscardProposal={() => setPowerPlanProposal(null)}
-              />
-            ) : null}
-
-            {activeTab === "tweaks" ? (
-              <TweaksView
-                tweaks={tweaks}
-                loading={tweaksLoading}
-                verifying={tweaksVerifying}
-                busyIds={busyTweakIds}
-                isAdmin={stats.is_admin}
-                hardware={hardware}
-                actionResults={actionResults}
-                presetProgress={presetProgress}
-                onToggleTweak={(tweak) => void handleToggleTweak(tweak)}
-                onRunActionTweak={(tweak) => void handleRunActionTweak(tweak)}
-                onApplySafePreset={() => void handleApplySafePreset()}
-                onRevertAll={() => void handleRevertAll()}
-                onRefresh={() => void loadTweaks()}
-                onVerifyTweaks={() => void handleVerifyTweaks()}
-                onRefreshBaseline={() => void handleRefreshBaseline()}
-              />
-            ) : null}
-
-            {activeTab === "cleaner" ? (
-              <CleanerView
-                mode={cleanerMode}
-                onChangeMode={setCleanerMode}
-                providers={aiProviders}
-                aiConfig={aiConfig}
-                onSaveAiConfig={handleSaveAiConfig}
-                onTestConnection={handleTestAiConnection}
-                onFetchModels={handleFetchProviderModels}
-                onOpenExternalUrl={handleOpenExternalUrl}
-                drawerOpen={drawerOpen}
-                analyzing={cleanerAnalyzing}
-                killing={cleanerKilling}
-                analysis={cleanerAnalysis}
-                analysisError={cleanerError}
-                selectedNames={selectedProcessNames}
-                onToggleSelect={handleToggleProcessSelect}
-                onToggleSelectAll={handleToggleProcessSelectAll}
-                onAnalyze={(draftConfig) =>
-                  void handleAnalyzeProcesses(draftConfig)
-                }
-                onKillSelected={handleKillSelectedProcesses}
-              />
-            ) : null}
-
-            {activeTab === "console" ? (
-              <ConsoleView
-                logs={logs}
-                mode="full"
-                onClear={handleClearLogs}
-              />
-            ) : null}
-          </main>
-
-          {toast ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className={[
-                "absolute right-4 z-20 max-w-[380px] rounded-[6px] border border-[#303036] bg-[#18181B] px-3 py-2 flex items-center gap-2 transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                showDrawerBar && drawerOpen
-                  ? "bottom-[264px]"
-                  : showDrawerBar
-                    ? "bottom-11"
-                    : "bottom-4",
-              ].join(" ")}
+            <button
+              type="button"
+              onClick={() => {
+                dismissToast();
+                handleOpenDrawer();
+              }}
+              className="flex items-center gap-2 text-left min-w-0 flex-1"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  dismissToast();
-                  handleSelectTab("console");
-                }}
-                className="flex items-center gap-2 text-left min-w-0 flex-1"
-              >
+              <span
+                aria-hidden="true"
+                className={[
+                  "w-2 h-2 rounded-full shrink-0",
+                  toast.success ? "bg-ok" : "bg-error",
+                ].join(" ")}
+              />
+              <span className="text-[12px] text-on-surface truncate">
+                {toast.message}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissToast}
+              aria-label="Закрыть уведомление"
+              className="text-on-surface-variant hover:text-on-surface shrink-0"
+            >
+              <X size={14} strokeWidth={1.75} />
+            </button>
+          </div>
+        ) : null}
+
+        {drawerOpen ? (
+          <ConsoleView
+            logs={logs}
+            onClear={handleClearLogs}
+            onCloseDrawer={() => setDrawerOpen(false)}
+          />
+        ) : null}
+
+        <button
+          type="button"
+          onClick={handleToggleDrawer}
+          aria-expanded={drawerOpen}
+          className="h-9 shrink-0 bg-surface-low hover:bg-surface-container px-5 flex items-center justify-between gap-3 text-left transition-colors duration-150"
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            {unreadError ? (
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full bg-error shrink-0"
+              />
+            ) : null}
+            <span className="text-[12px] font-semibold text-on-surface shrink-0">
+              Live Log
+            </span>
+            {lastLog ? (
+              <>
                 <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{
-                    backgroundColor: toast.success ? "#4CC38A" : "#E5484D",
-                  }}
-                />
-                <span className="text-[12px] text-[#EDEDED] truncate">
-                  {toast.message}
+                  className={[
+                    "px-2 py-0.5 rounded-full font-mono text-[10px] font-medium shrink-0",
+                    (lastLog.level ??
+                      (lastLog.result.success ? "ok" : "err")) === "ok"
+                      ? "bg-ok-container text-ok"
+                      : (lastLog.level ??
+                            (lastLog.result.success ? "ok" : "err")) === "warn"
+                        ? "bg-warn-container text-warn"
+                        : "bg-error-container text-on-error-container",
+                  ].join(" ")}
+                >
+                  {(lastLog.level ??
+                    (lastLog.result.success ? "ok" : "err")) === "ok"
+                    ? "OK"
+                    : (lastLog.level ??
+                          (lastLog.result.success ? "ok" : "err")) === "warn"
+                      ? "WARN"
+                      : "ERR"}
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={dismissToast}
-                aria-label="Закрыть уведомление"
-                className="text-[#71717A] hover:text-[#EDEDED] shrink-0 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              >
-                <X size={14} strokeWidth={1.5} />
-              </button>
-            </div>
-          ) : null}
-
-          {showDrawerBar ? (
-            <>
-              {drawerOpen ? (
-                <ConsoleView
-                  logs={logs}
-                  mode="drawer"
-                  onClear={handleClearLogs}
-                  onCloseDrawer={() => setDrawerOpen(false)}
-                />
-              ) : null}
-
-              <button
-                type="button"
-                onClick={() => setDrawerOpen((prev) => !prev)}
-                aria-expanded={drawerOpen}
-                className="h-8 shrink-0 border-t border-[#222226] bg-[#09090B] hover:bg-[#111113] px-4 flex items-center justify-between gap-3 text-left transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="text-[12px] font-medium text-[#EDEDED] shrink-0">
-                    Live Log
-                  </span>
-                  {lastLog ? (
-                    <>
-                      <span
-                        className="font-mono text-[11px] tracking-[0.02em] shrink-0"
-                        style={{
-                          color:
-                            (lastLog.level ??
-                              (lastLog.result.success ? "ok" : "err")) === "ok"
-                              ? "#4CC38A"
-                              : (lastLog.level ??
-                                    (lastLog.result.success ? "ok" : "err")) ===
-                                  "warn"
-                                ? "#F59E0B"
-                                : "#E5484D",
-                        }}
-                      >
-                        {(lastLog.level ??
-                          (lastLog.result.success ? "ok" : "err")) === "ok"
-                          ? "OK"
-                          : (lastLog.level ??
-                                (lastLog.result.success ? "ok" : "err")) ===
-                              "warn"
-                            ? "WARN"
-                            : "ERR"}
-                      </span>
-                      <span className="text-[12px] text-[#71717A] truncate">
-                        {lastLog.action}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-[12px] text-[#71717A]">
-                      Ожидание команд
-                    </span>
-                  )}
+                <span className="text-[12px] text-on-surface-variant truncate">
+                  {lastLog.action}
                 </span>
+              </>
+            ) : (
+              <span className="text-[12px] text-on-surface-variant">
+                Ожидание команд
+              </span>
+            )}
+          </span>
 
-                <span className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono tabular-nums text-[11px] text-[#71717A]">
-                    {logs.length}
-                  </span>
-                  {drawerOpen ? (
-                    <ChevronDown
-                      size={14}
-                      strokeWidth={1.5}
-                      className="text-[#71717A]"
-                    />
-                  ) : (
-                    <ChevronUp
-                      size={14}
-                      strokeWidth={1.5}
-                      className="text-[#71717A]"
-                    />
-                  )}
-                </span>
-              </button>
-            </>
-          ) : null}
-        </div>
+          <span className="flex items-center gap-2 shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-surface-high font-mono tabular-nums text-[11px] text-on-surface-variant">
+              {logs.length}
+            </span>
+            {drawerOpen ? (
+              <ChevronDown
+                size={14}
+                strokeWidth={1.75}
+                className="text-on-surface-variant"
+              />
+            ) : (
+              <ChevronUp
+                size={14}
+                strokeWidth={1.75}
+                className="text-on-surface-variant"
+              />
+            )}
+          </span>
+        </button>
       </div>
+
+      <ApiConfigModal
+        open={apiModalOpen}
+        onClose={() => setApiModalOpen(false)}
+        providers={aiProviders}
+        aiConfig={aiConfig}
+        onSaveAiConfig={handleSaveAiConfig}
+        onTestConnection={handleTestAiConnection}
+        onFetchModels={handleFetchProviderModels}
+        onOpenExternalUrl={handleOpenExternalUrl}
+      />
     </div>
   );
 }

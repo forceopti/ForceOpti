@@ -6,25 +6,41 @@ import {
   windowMinimize,
   windowToggleMaximize,
 } from "../lib/tauri";
-
-import type { UiTheme } from "../types/contract";
+import type { NavTab, UiTheme } from "../types/contract";
 
 export interface TitlebarProps {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
   isAdmin: boolean;
+  driftCount: number;
+  isAiConfigured: boolean;
   restoreBusy: boolean;
   theme: UiTheme;
   onChangeTheme: (theme: UiTheme) => void;
   onCreateRestorePoint: () => void;
-  onOpenDrawer?: () => void;
+  onOpenApiConfig: () => void;
   isPreviewMode: boolean;
 }
 
+const NAV_TABS: { id: NavTab; label: string }[] = [
+  { id: "dashboard", label: "Deck" },
+  { id: "system", label: "System" },
+  { id: "tweaks", label: "Tweaks" },
+  { id: "power", label: "Power" },
+  { id: "cleaner", label: "Clean" },
+];
+
 export function Titlebar({
+  activeTab,
+  onSelectTab,
   isAdmin,
+  driftCount,
+  isAiConfigured,
   restoreBusy,
   theme,
   onChangeTheme,
   onCreateRestorePoint,
+  onOpenApiConfig,
   isPreviewMode,
 }: TitlebarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
@@ -57,88 +73,127 @@ export function Titlebar({
   };
 
   return (
-    <header className="fo-surface h-11 shrink-0 bg-[#09090B] border-b border-[#222226] flex items-center select-none">
+    <header className="h-14 shrink-0 bg-surface-low px-4 flex items-center select-none overflow-hidden">
       <div
         data-tauri-drag-region
-        className="flex items-center gap-3 pl-4 pr-3 h-full"
+        className="flex items-center gap-2.5 pr-2 h-full shrink-0"
       >
-        <div className="flex items-center gap-2 pointer-events-none">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-            className="shrink-0"
+        <span className="text-[15px] font-semibold text-on-surface tracking-[-0.01em] leading-none whitespace-nowrap shrink-0 pointer-events-none">
+          ForceOpti
+        </span>
+
+        {isPreviewMode ? (
+          <span className="h-5 px-2 rounded-full bg-surface-container text-[11px] font-medium text-on-surface-variant inline-flex items-center pointer-events-none whitespace-nowrap shrink-0">
+            Preview
+          </span>
+        ) : null}
+      </div>
+
+      <div data-tauri-drag-region className="flex-1 min-w-[12px] h-full" />
+
+      <nav
+        role="tablist"
+        aria-label="Основные разделы"
+        className="bg-surface-container rounded-full p-1 inline-flex items-center gap-0.5 shrink-0"
+      >
+        {NAV_TABS.map(({ id, label }) => {
+          const isActive = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => onSelectTab(id)}
+              className={[
+                "h-8 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center transition-colors duration-150",
+                isActive
+                  ? "bg-primary-container text-on-primary-container"
+                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-high/60",
+              ].join(" ")}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div data-tauri-drag-region className="flex-1 min-w-[12px] h-full" />
+
+      <div className="flex items-center gap-1.5 h-full shrink-0">
+        {driftCount > 0 ? (
+          <button
+            type="button"
+            onClick={() => onSelectTab("tweaks")}
+            title="Обнаружено расхождение применённых твиков с системой"
+            className="h-7 px-2.5 rounded-full bg-error-container text-on-error-container font-mono tabular-nums text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0"
           >
-            <rect x="2" y="2" width="12" height="3" fill="#B8FF00" />
-            <rect x="2" y="7" width="8" height="3" fill="#B8FF00" />
-            <rect x="2" y="12" width="4" height="2" fill="#B8FF00" />
-          </svg>
-          <span className="text-[14px] font-semibold text-[#EDEDED] leading-none">
-            ForceOpti
-          </span>
-          <span className="font-mono tabular-nums text-[11px] text-[#71717A] leading-none">
-            v0.1
-          </span>
-        </div>
+            DRIFT: {driftCount}
+          </button>
+        ) : null}
 
         <span
-          className="h-5 px-2 rounded-[4px] border border-[#222226] bg-[#111113] font-mono text-[11px] tracking-[0.02em] text-[#EDEDED] inline-flex items-center gap-1.5 pointer-events-none"
+          className={[
+            "h-7 px-2.5 rounded-full font-mono text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0 pointer-events-none",
+            isAdmin
+              ? "bg-ok-container text-ok"
+              : "bg-error-container text-on-error-container",
+          ].join(" ")}
           title={
             isAdmin
               ? "Сеанс запущен с правами администратора"
               : "Сеанс запущен без прав администратора"
           }
         >
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: isAdmin ? "#4CC38A" : "#E5484D" }}
-          />
           {isAdmin ? "ADMIN" : "USER"}
         </span>
 
-        {isPreviewMode ? (
-          <span className="font-mono text-[11px] text-[#71717A] pointer-events-none">
-            Preview
-          </span>
-        ) : null}
-      </div>
+        <button
+          type="button"
+          onClick={onOpenApiConfig}
+          title="Настройки AI-провайдеров и ключей"
+          className="h-7 px-2.5 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
+        >
+          <span
+            aria-hidden="true"
+            className={[
+              "w-2 h-2 rounded-full shrink-0",
+              isAiConfigured ? "bg-ok" : "bg-warn",
+            ].join(" ")}
+          />
+          <span>API</span>
+        </button>
 
-      <div data-tauri-drag-region className="flex-1 h-full" />
-
-      <div className="flex items-center h-full shrink-0">
         <div
           role="group"
           aria-label="Тема интерфейса"
-          title="Liquid Glass использует blur/DWM и чуть больше нагружает GPU по сравнению с Matte"
-          className="h-7 p-0.5 mr-2 rounded-[6px] border border-[#222226] bg-[#111113] inline-flex items-center gap-0.5"
+          className="h-7 p-0.5 rounded-full bg-surface-container inline-flex items-center gap-0.5 shrink-0"
         >
           <button
             type="button"
-            onClick={() => onChangeTheme("matte")}
-            aria-pressed={theme === "matte"}
+            onClick={() => onChangeTheme("dark")}
+            aria-pressed={theme === "dark"}
             className={[
-              "h-6 px-2 rounded-[4px] font-mono text-[11px] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-              theme === "matte"
-                ? "bg-[#18181B] text-[#EDEDED] border border-[#303036]"
-                : "text-[#71717A] hover:text-[#EDEDED] border border-transparent",
+              "h-6 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150",
+              theme === "dark"
+                ? "bg-primary-container text-on-primary-container"
+                : "text-on-surface-variant hover:text-on-surface",
             ].join(" ")}
           >
-            Matte
+            Dark
           </button>
           <button
             type="button"
-            onClick={() => onChangeTheme("glass")}
-            aria-pressed={theme === "glass"}
+            onClick={() => onChangeTheme("light")}
+            aria-pressed={theme === "light"}
             className={[
-              "h-6 px-2 rounded-[4px] font-mono text-[11px] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-              theme === "glass"
-                ? "bg-[#18181B] text-[#B8FF00] border border-[#303036]"
-                : "text-[#71717A] hover:text-[#EDEDED] border border-transparent",
+              "h-6 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150",
+              theme === "light"
+                ? "bg-primary-container text-on-primary-container"
+                : "text-on-surface-variant hover:text-on-surface",
             ].join(" ")}
           >
-            Glass
+            Light
           </button>
         </div>
 
@@ -146,54 +201,53 @@ export function Titlebar({
           type="button"
           onClick={onCreateRestorePoint}
           disabled={restoreBusy}
-          className="h-7 px-3 rounded-[6px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[12px] font-medium text-[#EDEDED] inline-flex items-center gap-2 transition-[background-color,border-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
+          title="Создать системную точку восстановления"
+          className="h-7 px-2.5 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
         >
           {restoreBusy ? (
             <Loader2
-              size={14}
-              strokeWidth={1.5}
-              className="animate-spin text-[#B8FF00] shrink-0"
+              size={13}
+              strokeWidth={1.75}
+              className="animate-spin text-primary shrink-0"
             />
           ) : (
             <ShieldCheck
-              size={14}
-              strokeWidth={1.5}
-              className="text-[#A1A1AA] shrink-0"
+              size={13}
+              strokeWidth={1.75}
+              className="text-on-surface-variant shrink-0"
             />
           )}
-          <span>Создать точку восстановления</span>
+          <span>Точка</span>
         </button>
 
-        <div className="h-4 w-px bg-[#222226] mx-2" aria-hidden="true" />
-
-        <div className="flex items-center h-full">
+        <div className="flex items-center gap-0.5 pl-1 shrink-0">
           <button
             type="button"
             onClick={() => void windowMinimize()}
             aria-label="Свернуть окно"
-            className="w-9 h-11 flex items-center justify-center text-[#A1A1AA] hover:text-[#EDEDED] hover:bg-[#18181B] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high shrink-0 transition-colors duration-150"
           >
-            <Minus size={16} strokeWidth={1.5} />
+            <Minus size={14} strokeWidth={1.75} />
           </button>
           <button
             type="button"
             onClick={() => void handleToggleMaximize()}
             aria-label={isMaximized ? "Восстановить окно" : "Развернуть окно"}
-            className="w-9 h-11 flex items-center justify-center text-[#A1A1AA] hover:text-[#EDEDED] hover:bg-[#18181B] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high shrink-0 transition-colors duration-150"
           >
             {isMaximized ? (
-              <Copy size={14} strokeWidth={1.5} />
+              <Copy size={13} strokeWidth={1.75} />
             ) : (
-              <Square size={14} strokeWidth={1.5} />
+              <Square size={13} strokeWidth={1.75} />
             )}
           </button>
           <button
             type="button"
             onClick={() => void windowClose()}
             aria-label="Закрыть окно"
-            className="w-9 h-11 flex items-center justify-center text-[#A1A1AA] hover:bg-[#E5484D]/15 hover:text-[#E5484D] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container shrink-0 transition-colors duration-150"
           >
-            <X size={16} strokeWidth={1.5} />
+            <X size={14} strokeWidth={1.75} />
           </button>
         </div>
       </div>

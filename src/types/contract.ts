@@ -1,7 +1,7 @@
 export type TweakCategory = "Power" | "System" | "Gaming" | "Network" | "Cleanup";
 export type TweakRisk = "safe" | "moderate";
 export type TweakKind = "toggle" | "action";
-export type NavTab = "dashboard" | "system" | "tweaks" | "cleaner" | "console";
+export type NavTab = "dashboard" | "system" | "tweaks" | "power" | "cleaner";
 export type VerifyStatus = "VERIFIED" | "DRIFT" | "PRE_EXISTING" | "INACTIVE";
 
 export interface TweakDefinition {
@@ -219,7 +219,7 @@ export interface PowerPlanState {
   created_at: string;
 }
 
-export type UiTheme = "matte" | "glass";
+export type UiTheme = "dark" | "light";
 
 export interface UiPrefs {
   theme: UiTheme;

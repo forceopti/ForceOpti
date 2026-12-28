@@ -262,34 +262,34 @@ export function TweaksView({
   };
 
   return (
-    <div className="p-6 space-y-4 max-w-[1440px]">
+    <div className="p-5 space-y-4 max-w-[1440px] mx-auto">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-baseline gap-3">
-            <h1 className="text-[22px] font-medium text-[#EDEDED] tracking-[-0.02em] leading-tight">
-              Tweaks
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-[20px] font-semibold text-on-surface leading-tight">
+              Твики Windows
             </h1>
-            <span className="font-mono tabular-nums text-[12px] text-[#A1A1AA]">
+            <span className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container font-mono tabular-nums text-[11px] inline-flex items-center">
               {appliedCount} / {toggleTweaks.length} применено
             </span>
             {driftCount > 0 ? (
-              <span className="font-mono tabular-nums text-[12px] text-[#F59E0B]">
+              <span className="h-6 px-2.5 rounded-full bg-error-container text-on-error-container font-mono tabular-nums text-[11px] inline-flex items-center">
                 DRIFT: {driftCount}
               </span>
             ) : null}
           </div>
-          <p className="text-[13px] text-[#A1A1AA]">
+          <p className="text-[13px] text-on-surface-variant">
             Прозрачные PowerShell-твики с просмотром кода и откатом
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {presetProgress ? (
-            <div className="h-8 px-3 rounded-[6px] border border-[#222226] bg-[#111113] inline-flex items-center gap-2 font-mono tabular-nums text-[12px] text-[#EDEDED]">
+            <div className="h-9 px-3.5 rounded-full bg-surface-container inline-flex items-center gap-2 font-mono tabular-nums text-[12px] text-on-surface whitespace-nowrap shrink-0">
               <Loader2
                 size={14}
-                strokeWidth={1.5}
-                className="animate-spin text-[#B8FF00] shrink-0"
+                strokeWidth={1.75}
+                className="animate-spin text-primary shrink-0"
               />
               <span>
                 Выполняется {presetProgress.current}/{presetProgress.total}...
@@ -306,7 +306,7 @@ export function TweaksView({
               busyIds.size > 0 ||
               pendingSafeCount === 0
             }
-            className="h-8 px-3 rounded-[6px] bg-[#B8FF00] text-[#09090B] hover:bg-[#c8ff33] text-[12px] font-medium inline-flex items-center gap-1.5 transition-[background-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-40"
+            className="h-9 px-4 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity duration-150 disabled:opacity-40"
           >
             <span>Применить Safe-пресет</span>
           </button>
@@ -322,10 +322,10 @@ export function TweaksView({
             }
             title="Откатить только твики, применённые через ForceOpti"
             className={[
-              "h-8 px-3 rounded-[6px] border text-[12px] font-medium inline-flex items-center transition-[background-color,border-color,color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-40",
+              "h-9 px-4 rounded-full text-[12px] font-medium inline-flex items-center whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-40",
               confirmRevertAll
-                ? "border-[#F59E0B]/60 bg-[#18181B] text-[#F59E0B]"
-                : "border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[#EDEDED]",
+                ? "bg-warn-container text-warn"
+                : "bg-surface-high hover:bg-surface-highest text-on-surface",
             ].join(" ")}
           >
             {confirmRevertAll
@@ -337,7 +337,7 @@ export function TweaksView({
             type="button"
             onClick={onRefreshBaseline}
             disabled={loading || isBatchRunning || busyIds.size > 0}
-            className="h-8 px-3 rounded-[6px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[12px] font-medium text-[#A1A1AA] hover:text-[#EDEDED] inline-flex items-center transition-[background-color,border-color,color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
+            className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface-variant hover:text-on-surface inline-flex items-center whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
           >
             <span>Обновить базовый снимок</span>
           </button>
@@ -347,19 +347,19 @@ export function TweaksView({
             onClick={onVerifyTweaks}
             disabled={loading || verifying || isBatchRunning}
             title="Проверить реальное состояние реестра, служб и powercfg"
-            className="h-8 px-3 rounded-[6px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[12px] font-medium text-[#EDEDED] inline-flex items-center gap-2 transition-[background-color,border-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
+            className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
           >
             {verifying ? (
               <Loader2
                 size={14}
-                strokeWidth={1.5}
-                className="animate-spin text-[#B8FF00] shrink-0"
+                strokeWidth={1.75}
+                className="animate-spin text-primary shrink-0"
               />
             ) : (
               <ShieldCheck
                 size={14}
-                strokeWidth={1.5}
-                className="text-[#4CC38A] shrink-0"
+                strokeWidth={1.75}
+                className="text-ok shrink-0"
               />
             )}
             <span>Verify</span>
@@ -369,15 +369,15 @@ export function TweaksView({
             type="button"
             onClick={onRefresh}
             disabled={loading || verifying || isBatchRunning}
-            className="h-8 px-3 rounded-[6px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[12px] font-medium text-[#EDEDED] inline-flex items-center gap-2 transition-[background-color,border-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
+            className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
           >
             <RefreshCw
               size={14}
-              strokeWidth={1.5}
+              strokeWidth={1.75}
               className={
                 loading
-                  ? "animate-spin text-[#B8FF00] shrink-0"
-                  : "text-[#A1A1AA] shrink-0"
+                  ? "animate-spin text-primary shrink-0"
+                  : "text-on-surface-variant shrink-0"
               }
             />
             <span>Обновить</span>
@@ -386,11 +386,7 @@ export function TweaksView({
       </header>
 
       {!isAdmin ? (
-        <div className="border border-[#222226] bg-[#111113] rounded-[6px] px-3 py-2 flex items-center gap-2 text-[12px] text-[#A1A1AA]">
-          <span
-            aria-hidden="true"
-            className="w-1.5 h-1.5 rounded-full bg-[#E5484D] shrink-0"
-          />
+        <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-2.5 flex items-center gap-2.5 text-[12px]">
           <span>
             Режим пользователя. Для системных параметров HKLM и точки
             восстановления требуются права администратора.
@@ -402,7 +398,7 @@ export function TweaksView({
         <div
           role="tablist"
           aria-label="Категории твиков"
-          className="flex items-center gap-1"
+          className="bg-surface-container rounded-full p-1 inline-flex items-center gap-0.5 flex-wrap"
         >
           {FILTER_TABS.map(({ id, label }) => {
             const isSelected = activeCategory === id;
@@ -414,20 +410,14 @@ export function TweaksView({
                 aria-selected={isSelected}
                 onClick={() => setActiveCategory(id)}
                 className={[
-                  "h-8 px-3 rounded-[6px] border text-[12px] font-medium inline-flex items-center gap-2 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  "h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150",
                   isSelected
-                    ? "bg-[#18181B] border-[#303036] text-[#EDEDED]"
-                    : "bg-[#09090B] border-transparent text-[#A1A1AA] hover:text-[#EDEDED] hover:bg-[#111113]",
+                    ? "bg-primary-container text-on-primary-container"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-high/60",
                 ].join(" ")}
               >
-                {isSelected ? (
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[#B8FF00] shrink-0"
-                  />
-                ) : null}
                 <span>{label}</span>
-                <span className="font-mono tabular-nums text-[11px] text-[#71717A]">
+                <span className="font-mono tabular-nums text-[11px] opacity-75">
                   {categoryCounts[id]}
                 </span>
               </button>
@@ -435,11 +425,11 @@ export function TweaksView({
           })}
         </div>
 
-        <div className="relative w-[240px]">
+        <div className="relative w-[260px]">
           <Search
             size={14}
-            strokeWidth={1.5}
-            className="text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            strokeWidth={1.75}
+            className="text-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
           />
           <input
             type="search"
@@ -447,18 +437,18 @@ export function TweaksView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Поиск по названию или команде"
             aria-label="Поиск по названию или команде"
-            className="h-8 w-full rounded-[6px] border border-[#222226] bg-[#111113] pl-8 pr-3 text-[13px] text-[#EDEDED] placeholder:text-[#71717A] hover:border-[#303036] focus:border-[#B8FF00] focus:outline-none transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="h-9 w-full rounded-full bg-surface-high pl-9 pr-4 text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
           />
         </div>
       </div>
 
-      <section className="fo-surface fo-card bg-[#111113] border border-[#222226] rounded-[8px] divide-y divide-[#222226] overflow-hidden">
+      <section className="bg-surface-container rounded-[24px] divide-y divide-outline-variant/40 overflow-hidden">
         {loading && tweaks.length === 0 ? (
-          <div className="px-4 py-8 text-center font-mono text-[12px] text-[#71717A]">
+          <div className="px-5 py-10 text-center font-mono text-[12px] text-on-surface-variant">
             Чтение текущего состояния твиков...
           </div>
         ) : filteredTweaks.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[13px] text-[#71717A]">
+          <div className="px-5 py-10 text-center text-[13px] text-on-surface-variant">
             По выбранному фильтру ничего не найдено
           </div>
         ) : (
@@ -475,79 +465,59 @@ export function TweaksView({
 
             return (
               <article key={tweak.id} className="min-w-0">
-                <div className="px-4 py-4 flex items-start justify-between gap-4 hover:bg-[#18181B]/40 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]">
+                <div className="px-5 py-4 flex items-start justify-between gap-4 hover:bg-surface-high/40 transition-colors duration-150">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-[14px] font-medium text-[#EDEDED] leading-snug">
+                      <h2 className="text-[14px] font-medium text-on-surface leading-snug">
                         {tweak.title}
                       </h2>
-                      <span className="font-mono text-[11px] text-[#71717A]">
+                      <span className="h-5 px-2 rounded-full bg-surface-high font-mono text-[10px] text-on-surface-variant inline-flex items-center">
                         {tweak.category}
                       </span>
                       <span
-                        className="h-5 px-2 rounded-[4px] border border-[#222226] bg-[#09090B] font-mono text-[11px] tracking-[0.02em] inline-flex items-center gap-1.5"
-                        style={{
-                          color: isSafe ? "#EDEDED" : "#F59E0B",
-                        }}
+                        className={[
+                          "h-5 px-2.5 rounded-full font-mono text-[10px] font-medium inline-flex items-center",
+                          isSafe
+                            ? "bg-ok-container text-ok"
+                            : "bg-warn-container text-warn",
+                        ].join(" ")}
                       >
-                        <span
-                          aria-hidden="true"
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor: isSafe ? "#4CC38A" : "#F59E0B",
-                          }}
-                        />
                         {isSafe ? "SAFE" : "MODERATE"}
                       </span>
                       {!isAction ? (
                         <span
-                          className="h-5 px-2 rounded-[4px] border border-[#222226] bg-[#09090B] font-mono text-[11px] tracking-[0.02em] inline-flex items-center gap-1.5"
-                          style={{
-                            color:
-                              tweak.verify_status === "VERIFIED"
-                                ? "#4CC38A"
-                                : tweak.verify_status === "DRIFT"
-                                  ? "#F59E0B"
-                                  : tweak.verify_status === "PRE_EXISTING"
-                                    ? "#A1A1AA"
-                                    : "#71717A",
-                          }}
+                          className={[
+                            "h-5 px-2.5 rounded-full font-mono text-[10px] font-medium inline-flex items-center",
+                            tweak.verify_status === "VERIFIED"
+                              ? "bg-ok-container text-ok"
+                              : tweak.verify_status === "DRIFT"
+                                ? "bg-error-container text-on-error-container"
+                                : tweak.verify_status === "PRE_EXISTING"
+                                  ? "bg-secondary-container text-on-secondary-container"
+                                  : "bg-surface-high text-on-surface-variant",
+                          ].join(" ")}
                         >
-                          <span
-                            aria-hidden="true"
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{
-                              backgroundColor:
-                                tweak.verify_status === "VERIFIED"
-                                  ? "#4CC38A"
-                                  : tweak.verify_status === "DRIFT"
-                                    ? "#F59E0B"
-                                    : tweak.verify_status === "PRE_EXISTING"
-                                      ? "#A1A1AA"
-                                      : "#71717A",
-                            }}
-                          />
                           {tweak.verify_status === "PRE_EXISTING"
                             ? "PRE-EXISTING"
                             : tweak.verify_status}
                         </span>
                       ) : null}
                       {tweak.requires_reboot ? (
-                        <span className="h-5 px-2 rounded-[4px] border border-[#222226] bg-[#09090B] font-mono text-[11px] tracking-[0.02em] text-[#A1A1AA] inline-flex items-center">
+                        <span className="h-5 px-2.5 rounded-full bg-surface-high font-mono text-[10px] text-on-surface-variant inline-flex items-center">
                           REBOOT
                         </span>
                       ) : null}
                     </div>
 
-                    <p className="text-[13px] text-[#A1A1AA] mt-1 leading-[1.45]">
+                    <p className="text-[12px] text-on-surface-variant mt-1 leading-[1.5]">
                       {tweak.description}
                     </p>
 
                     {guardWarning ? (
-                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-[4px] border border-[#F59E0B]/35 bg-[#09090B] px-2 py-1 text-[11px] text-[#F59E0B]">
+                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-[12px] bg-warn-container px-3 py-1.5 text-[11px] text-warn">
                         <AlertTriangle
                           size={12}
-                          strokeWidth={1.5}
+                          strokeWidth={1.75}
                           className="shrink-0"
                         />
                         <span>{guardWarning}</span>
@@ -557,18 +527,11 @@ export function TweaksView({
                     {isAction && actionResult ? (
                       <div className="mt-2 inline-flex items-center gap-1.5 font-mono tabular-nums text-[12px]">
                         <span
-                          aria-hidden="true"
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor: actionResult.success
-                              ? "#4CC38A"
-                              : "#E5484D",
-                          }}
-                        />
-                        <span
-                          style={{
-                            color: actionResult.success ? "#4CC38A" : "#E5484D",
-                          }}
+                          className={
+                            actionResult.success
+                              ? "px-2.5 py-0.5 rounded-full bg-ok-container text-ok"
+                              : "px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container"
+                          }
                         >
                           {actionResult.text}
                         </span>
@@ -576,18 +539,18 @@ export function TweaksView({
                     ) : null}
 
                     {!isAction && !tweak.status_checked && tweak.status_error ? (
-                      <p className="font-mono text-[11px] text-[#E5484D] mt-2 break-words">
+                      <p className="font-mono text-[11px] text-error mt-2 break-words">
                         Статус не проверен: {tweak.status_error}
                       </p>
                     ) : null}
                   </div>
 
-                  <div className="shrink-0 flex items-center gap-2 pt-0.5">
+                  <div className="shrink-0 flex items-center gap-2.5 pt-0.5">
                     {isBusy && !isAction ? (
                       <Loader2
                         size={14}
-                        strokeWidth={1.5}
-                        className="animate-spin text-[#B8FF00] shrink-0"
+                        strokeWidth={1.75}
+                        className="animate-spin text-primary shrink-0"
                         aria-label="Выполнение команды"
                       />
                     ) : null}
@@ -598,13 +561,13 @@ export function TweaksView({
                       aria-expanded={isExpanded}
                       title="Command Preview: точные команды применения и отката"
                       className={[
-                        "h-7 px-2 rounded-[6px] border font-mono text-[12px] inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]",
+                        "h-8 px-3 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150",
                         isExpanded
-                          ? "border-[#B8FF00]/60 bg-[#18181B] text-[#B8FF00]"
-                          : "border-[#222226] bg-[#09090B] text-[#A1A1AA] hover:text-[#EDEDED] hover:border-[#303036]",
+                          ? "bg-primary-container text-on-primary-container"
+                          : "bg-surface-high hover:bg-surface-highest text-on-surface-variant hover:text-on-surface",
                       ].join(" ")}
                     >
-                      <Eye size={13} strokeWidth={1.5} />
+                      <Eye size={13} strokeWidth={1.75} />
                       <span>Preview</span>
                     </button>
 
@@ -613,14 +576,14 @@ export function TweaksView({
                         type="button"
                         disabled={isBusy || isBatchRunning}
                         onClick={() => onRunActionTweak(tweak)}
-                        className="h-7 px-3 rounded-[6px] border border-[#303036] bg-[#18181B] hover:bg-[#222226] hover:border-[#B8FF00]/60 text-[12px] font-medium text-[#EDEDED] inline-flex items-center gap-1.5 transition-[background-color,border-color,transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] disabled:opacity-50"
+                        className="h-8 px-4 rounded-full bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
                       >
                         {isBusy ? (
                           <>
                             <Loader2
                               size={12}
-                              strokeWidth={1.5}
-                              className="animate-spin text-[#B8FF00] shrink-0"
+                              strokeWidth={1.75}
+                              className="animate-spin shrink-0"
                             />
                             <span>
                               {tweak.category === "Cleanup"
@@ -645,19 +608,19 @@ export function TweaksView({
                         disabled={isBusy || isBatchRunning}
                         onClick={() => onToggleTweak(tweak)}
                         className={[
-                          "w-10 h-5 rounded-[4px] border p-[2px] relative inline-flex items-center transition-[background-color,border-color,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-50",
+                          "w-11 h-6 rounded-full p-[3px] relative inline-flex items-center transition-colors duration-150 disabled:opacity-50",
                           tweak.enabled
-                            ? "bg-[#B8FF00] border-[#B8FF00]"
-                            : "bg-[#18181B] border-[#303036]",
+                            ? "bg-primary"
+                            : "bg-surface-highest",
                         ].join(" ")}
                       >
                         <span
                           aria-hidden="true"
                           className={[
-                            "block w-[14px] h-[14px] rounded-[2px] transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                            "block w-[18px] h-[18px] rounded-full transition-transform duration-150",
                             tweak.enabled
-                              ? "bg-[#09090B] translate-x-5"
-                              : "bg-[#71717A] translate-x-0",
+                              ? "bg-on-primary translate-x-5"
+                              : "bg-on-surface-variant translate-x-0",
                           ].join(" ")}
                         />
                       </button>
@@ -666,7 +629,7 @@ export function TweaksView({
                 </div>
 
                 {isExpanded ? (
-                  <div className="bg-[#09090B] border-t border-[#222226] px-4 py-3 space-y-3">
+                  <div className="bg-surface-low px-5 py-4 space-y-3">
                     {codeBlocks.map(({ key, label, fieldName }) => {
                       const copyId = `${tweak.id}:${key}`;
                       const isCopied = copiedKey === copyId;
@@ -676,10 +639,10 @@ export function TweaksView({
                         <div key={key} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <div className="inline-flex items-center gap-2">
-                              <span className="text-[12px] font-medium text-[#EDEDED]">
+                              <span className="text-[12px] font-medium text-on-surface">
                                 {label}
                               </span>
-                              <span className="font-mono text-[11px] text-[#71717A]">
+                              <span className="font-mono text-[11px] text-on-surface-variant">
                                 {fieldName}
                               </span>
                             </div>
@@ -687,19 +650,19 @@ export function TweaksView({
                             <button
                               type="button"
                               onClick={() => void handleCopy(copyId, commandText)}
-                              className="h-6 px-2 rounded-[4px] border border-[#222226] bg-[#111113] hover:bg-[#18181B] hover:border-[#303036] text-[11px] text-[#A1A1AA] hover:text-[#EDEDED] inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
+                              className="h-7 px-3 rounded-full bg-surface-high hover:bg-surface-highest text-[11px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1.5 transition-colors duration-150"
                             >
                               {isCopied ? (
                                 <Check
-                                  size={14}
-                                  strokeWidth={1.5}
-                                  className="text-[#4CC38A] shrink-0"
+                                  size={13}
+                                  strokeWidth={1.75}
+                                  className="text-ok shrink-0"
                                 />
                               ) : (
                                 <Copy
-                                  size={14}
-                                  strokeWidth={1.5}
-                                  className="text-[#71717A] shrink-0"
+                                  size={13}
+                                  strokeWidth={1.75}
+                                  className="shrink-0"
                                 />
                               )}
                               <span>
@@ -708,7 +671,7 @@ export function TweaksView({
                             </button>
                           </div>
 
-                          <pre className="font-mono text-[12px] leading-[1.55] text-[#EDEDED] overflow-x-auto whitespace-pre-wrap break-words bg-[#111113] border border-[#222226] rounded-[6px] p-3 select-text">
+                          <pre className="font-mono text-[12px] leading-[1.55] text-on-surface overflow-x-auto whitespace-pre-wrap break-words bg-surface-container rounded-[16px] p-3.5 select-text">
                             {commandText}
                           </pre>
                         </div>

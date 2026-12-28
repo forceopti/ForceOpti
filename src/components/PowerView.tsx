@@ -1,0 +1,391 @@
+import { useMemo, useState } from "react";
+import { Loader2, RotateCcw, Settings2, Sparkles, Zap } from "lucide-react";
+import type {
+  AiConfig,
+  AiPowerPlanProposal,
+  AiProviderPreset,
+  HardwareSpecs,
+  PowerPlanGoal,
+  PowerPlanState,
+} from "../types/contract";
+
+export interface PowerViewProps {
+  specs: HardwareSpecs | null;
+  aiConfig: AiConfig;
+  aiProviders: AiProviderPreset[];
+  powerPlanState: PowerPlanState | null;
+  powerPlanProposal: AiPowerPlanProposal | null;
+  powerPlanBusy: boolean;
+  powerPlanError: string | null;
+  onProposePowerPlan: (goal: PowerPlanGoal, comment: string) => void;
+  onApplyPowerPlan: (proposal: AiPowerPlanProposal) => void;
+  onRevertPowerPlan: () => void;
+  onDiscardProposal: () => void;
+  onOpenApiConfig: () => void;
+}
+
+const GOALS: { id: PowerPlanGoal; label: string; hint: string }[] = [
+  {
+    id: "esports",
+    label: "Esports / Low Latency",
+    hint: "Минимальные задержки CPU, USB и PCIe без энергосбережения",
+  },
+  {
+    id: "balanced_gaming",
+    label: "Balanced Gaming",
+    hint: "Высокая производительность в играх без лишнего нагрева в простое",
+  },
+  {
+    id: "quiet_cool",
+    label: "Quiet / Cool",
+    hint: "Снижение шума кулеров и температур под нагрузкой",
+  },
+  {
+    id: "battery_saver",
+    label: "Battery Saver",
+    hint: "Максимальная автономность при работе от аккумулятора",
+  },
+];
+
+export function PowerView({
+  specs,
+  aiConfig,
+  aiProviders,
+  powerPlanState,
+  powerPlanProposal,
+  powerPlanBusy,
+  powerPlanError,
+  onProposePowerPlan,
+  onApplyPowerPlan,
+  onRevertPowerPlan,
+  onDiscardProposal,
+  onOpenApiConfig,
+}: PowerViewProps) {
+  const [goal, setGoal] = useState<PowerPlanGoal>("esports");
+  const [comment, setComment] = useState("");
+
+  const activePreset = useMemo(
+    () =>
+      aiProviders.find((p) => p.id === (aiConfig.provider_id || "gemini")) ??
+      aiProviders[0] ?? {
+        id: "gemini",
+        name: "Google Gemini",
+        short_name: "Gemini",
+        badge: "FREE TIER",
+        base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+        default_model: "",
+        preset_models: [],
+        key_url: "",
+        requires_key: true,
+      },
+    [aiConfig.provider_id, aiProviders]
+  );
+
+  const isKeyMissing =
+    activePreset.requires_key && aiConfig.api_key.trim().length === 0;
+
+  return (
+    <div className="p-5 space-y-4 max-w-[1440px] mx-auto">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-[20px] font-semibold text-on-surface leading-tight">
+              AI Power Plan
+            </h1>
+            <button
+              type="button"
+              onClick={onOpenApiConfig}
+              className="h-6 px-3 rounded-full bg-surface-high hover:bg-surface-highest font-mono text-[11px] text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
+            >
+              <span
+                aria-hidden="true"
+                className={[
+                  "w-2 h-2 rounded-full shrink-0",
+                  isKeyMissing ? "bg-warn" : "bg-ok",
+                ].join(" ")}
+              />
+              <span>
+                {activePreset.short_name} ·{" "}
+                {aiConfig.model.trim() ||
+                  activePreset.default_model ||
+                  "Модель не выбрана"}
+              </span>
+            </button>
+          </div>
+          <p className="text-[13px] text-on-surface-variant">
+            ИИ подбирает безопасные параметры powercfg (в рамках строгого
+            allowlist) под ваше железо и клонирует текущую схему
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {powerPlanState ? (
+            <>
+              <span className="h-9 px-3.5 rounded-full bg-ok-container text-ok font-mono text-[11px] inline-flex items-center whitespace-nowrap shrink-0">
+                {powerPlanState.plan_name}
+              </span>
+              <button
+                type="button"
+                disabled={powerPlanBusy}
+                onClick={onRevertPowerPlan}
+                className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+              >
+                <RotateCcw
+                  size={13}
+                  strokeWidth={1.75}
+                  className="text-on-surface-variant"
+                />
+                <span>Откатить схему</span>
+              </button>
+            </>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onOpenApiConfig}
+            className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
+          >
+            <Settings2
+              size={14}
+              strokeWidth={1.75}
+              className="text-on-surface-variant"
+            />
+            <span>API</span>
+          </button>
+        </div>
+      </header>
+
+      {specs ? (
+        <div className="bg-surface-container rounded-[20px] px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[11px] text-on-surface-variant">
+          <span>
+            Profile:{" "}
+            <span className="text-on-surface font-medium">
+              {specs.device_type}
+            </span>
+          </span>
+          <span className="truncate">
+            CPU:{" "}
+            <span className="text-on-surface font-medium">{specs.cpu.name}</span>
+          </span>
+          {specs.gpus[0] ? (
+            <span className="truncate">
+              GPU:{" "}
+              <span className="text-on-surface font-medium">
+                {specs.gpus[0].name}
+              </span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {isKeyMissing ? (
+        <div className="bg-warn-container text-warn rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12px]">
+          <span>
+            Для генерации схемы требуется API-ключ ({activePreset.name})
+          </span>
+          <button
+            type="button"
+            onClick={onOpenApiConfig}
+            className="h-8 px-3.5 rounded-full bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0"
+          >
+            Настроить API
+          </button>
+        </div>
+      ) : null}
+
+      <section className="bg-surface-container rounded-[24px] p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Zap size={15} strokeWidth={1.75} className="text-primary" />
+          <h2 className="text-[14px] font-semibold text-on-surface">
+            Профиль электропитания
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-4 gap-3">
+          {GOALS.map((g) => {
+            const active = goal === g.id;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGoal(g.id)}
+                disabled={powerPlanBusy}
+                className={[
+                  "rounded-[20px] p-3.5 text-left flex flex-col gap-1.5 transition-colors duration-150",
+                  active
+                    ? "bg-primary-container text-on-primary-container"
+                    : "bg-surface-high/70 hover:bg-surface-high text-on-surface",
+                ].join(" ")}
+              >
+                <span className="text-[13px] font-semibold">{g.label}</span>
+                <span
+                  className={[
+                    "text-[11px] leading-snug",
+                    active
+                      ? "text-on-primary-container/85"
+                      : "text-on-surface-variant",
+                  ].join(" ")}
+                >
+                  {g.hint}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <input
+            type="text"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Комментарий для ИИ (например: играю в CS2, важен тихий кулер ночью)"
+            disabled={powerPlanBusy}
+            className="h-10 flex-1 min-w-[260px] rounded-full bg-surface-high px-4 text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+          />
+
+          <button
+            type="button"
+            disabled={powerPlanBusy}
+            onClick={() => onProposePowerPlan(goal, comment)}
+            className="h-10 px-5 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity duration-150 disabled:opacity-50"
+          >
+            {powerPlanBusy ? (
+              <>
+                <Loader2 size={14} strokeWidth={1.75} className="animate-spin" />
+                <span>Подбор схемы...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles size={14} strokeWidth={1.75} />
+                <span>Сгенерировать схему (AI)</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {powerPlanError ? (
+          <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <span className="font-mono break-words min-w-0 flex-1">
+              {powerPlanError}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenApiConfig}
+              className="h-7 px-3 rounded-full bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0"
+            >
+              Настроить API
+            </button>
+          </div>
+        ) : null}
+
+        {powerPlanProposal
+          ? (() => {
+              const totalCount = powerPlanProposal.changes.length;
+              const changedCount = powerPlanProposal.changes.filter(
+                (ch) =>
+                  ch.current_value === null ||
+                  ch.current_value !== ch.proposed_value
+              ).length;
+              return (
+                <div className="bg-surface-low rounded-[24px] overflow-hidden">
+                  <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-[14px] font-semibold text-on-surface">
+                          {powerPlanProposal.plan_name}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-mono text-[11px] tabular-nums">
+                          Изменений: {changedCount} из {totalCount}
+                        </span>
+                      </div>
+                      <div className="text-[12px] text-on-surface-variant mt-1">
+                        {powerPlanProposal.summary_ru}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={powerPlanBusy}
+                        onClick={onDiscardProposal}
+                        className="h-8 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface-variant hover:text-on-surface whitespace-nowrap shrink-0 transition-colors duration-150"
+                      >
+                        Отмена
+                      </button>
+                      <button
+                        type="button"
+                        disabled={powerPlanBusy}
+                        onClick={() => onApplyPowerPlan(powerPlanProposal)}
+                        className="h-8 px-4 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold whitespace-nowrap shrink-0 transition-opacity duration-150"
+                      >
+                        Применить схему
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-surface-container/60 text-[11px] font-medium text-on-surface-variant">
+                          <th className="px-5 py-2.5">Параметр</th>
+                          <th className="px-3 py-2.5">
+                            Текущее → Предлагаемое
+                          </th>
+                          <th className="px-5 py-2.5">
+                            Зачем под ваше железо
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/40 text-[12px]">
+                        {powerPlanProposal.changes.map((ch) => {
+                          const isUnchanged =
+                            ch.current_value !== null &&
+                            ch.current_value === ch.proposed_value;
+                          return (
+                            <tr
+                              key={ch.key}
+                              className={isUnchanged ? "opacity-55" : ""}
+                            >
+                              <td className="px-5 py-3 text-on-surface font-medium">
+                                {ch.title_ru}
+                              </td>
+                              <td className="px-3 py-3 font-mono tabular-nums whitespace-nowrap">
+                                {isUnchanged ? (
+                                  <>
+                                    <span className="text-on-surface-variant">
+                                      {ch.current_display || "н/д"}
+                                    </span>
+                                    <span className="ml-2 text-[11px] text-on-surface-variant">
+                                      без изменений
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="text-on-surface-variant">
+                                      {ch.current_display || "н/д"}
+                                    </span>
+                                    <span className="mx-2 text-on-surface-variant">
+                                      →
+                                    </span>
+                                    <span className="text-primary font-medium">
+                                      {ch.proposed_display}
+                                    </span>
+                                  </>
+                                )}
+                              </td>
+                              <td className="px-5 py-3 text-on-surface-variant">
+                                {ch.reason_ru}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()
+          : null}
+      </section>
+    </div>
+  );
+}

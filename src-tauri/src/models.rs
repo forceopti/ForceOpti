@@ -283,8 +283,9 @@ pub struct PowerPlanState {
 #[serde(rename_all = "lowercase")]
 pub enum UiTheme {
     #[default]
-    Matte,
-    Glass,
+    #[serde(alias = "matte", alias = "glass")]
+    Dark,
+    Light,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
