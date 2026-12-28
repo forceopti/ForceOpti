@@ -2,9 +2,9 @@
   {
     "id": "power_high_performance",
     "title": "Максимальная производительность питания",
-    "description": "Активирует схему электропитания «Максимальная производительность» или «Высокая производительность» (при отсутствии дублирует шаблон), снижая задержки смены частот процессора.",
+    "description": "Активирует схему электропитания «Максимальная производительность» или «Высокая производительность» (при отсутствии дублирует шаблон), снижая задержки смены частот процессора. На Intel Hybrid и AMD X3D предпочтительнее использовать вкладку Power.",
     "category": "Power",
-    "risk": "safe",
+    "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
     "apply_cmd": "$list = (powercfg /list 2>$null) -join \"`n\"; $target = $null; if ($list -match 'e9a42b02-d5df-448d-aa00-03f14749eb61') { $target = 'e9a42b02-d5df-448d-aa00-03f14749eb61' } elseif ($list -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') { $target = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' } else { $dup = (powercfg /duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1) -join ' '; if ($dup -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { $target = $Matches[1] } }; if (-not $target) { throw 'Не удалось найти или создать схему высокой производительности.' }; powercfg /setactive $target | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; Write-Output \"Активирована схема питания: $target\"",
@@ -139,7 +139,7 @@
     "risk": "safe",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { throw 'Подходящие службы не найдены в системе.' }; Write-Output \"Отключено фоновых служб: $count\"",
+    "apply_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { Write-Output 'FORCEOPTI_SKIP:Перечисленные фоновые службы отсутствуют в системе — пропуск без изменений.' } else { Write-Output \"Отключено фоновых служб: $count\" }",
     "revert_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Set-Service -Name $n -StartupType Manual; $count++ } }; Write-Output \"Переведено в ручной режим (Manual): $count\"",
     "check_cmd": "$found = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -gt 0) -and (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
   },
@@ -151,7 +151,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$svc = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; if (-not $svc) { throw 'Служба SysMain отсутствует в системе.' }; Stop-Service -Name 'SysMain' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'SysMain' -StartupType Disabled; Write-Output 'Служба SysMain остановлена и отключена.'",
+    "apply_cmd": "$svc = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'FORCEOPTI_SKIP:Служба SysMain отсутствует в системе — пропуск без изменений.' } else { Stop-Service -Name 'SysMain' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'SysMain' -StartupType Disabled; Write-Output 'Служба SysMain остановлена и отключена.' }",
     "revert_cmd": "$svc = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба SysMain отсутствует в системе.' } else { Set-Service -Name 'SysMain' -StartupType Automatic; Start-Service -Name 'SysMain' -ErrorAction SilentlyContinue; Write-Output 'Служба SysMain переведена в автоматический режим и запущена.' }",
     "check_cmd": "$s = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; ($null -ne $s) -and ($s.StartType -eq 'Disabled')"
   },
@@ -163,7 +163,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$svc = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; if (-not $svc) { throw 'Служба WSearch отсутствует в системе.' }; Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'WSearch' -StartupType Disabled; Write-Output 'Служба WSearch остановлена и отключена.'",
+    "apply_cmd": "$svc = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'FORCEOPTI_SKIP:Служба WSearch отсутствует в системе — пропуск без изменений.' } else { Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'WSearch' -StartupType Disabled; Write-Output 'Служба WSearch остановлена и отключена.' }",
     "revert_cmd": "$svc = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба WSearch отсутствует в системе.' } else { Set-Service -Name 'WSearch' -StartupType Automatic; Start-Service -Name 'WSearch' -ErrorAction SilentlyContinue; Write-Output 'Служба WSearch переведена в автоматический режим и запущена.' }",
     "check_cmd": "$s = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; ($null -ne $s) -and ($s.StartType -eq 'Disabled')"
   },
@@ -175,7 +175,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$svc = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; if (-not $svc) { throw 'Служба Spooler отсутствует в системе.' }; Stop-Service -Name 'Spooler' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'Spooler' -StartupType Disabled; Write-Output 'Служба Spooler остановлена и отключена.'",
+    "apply_cmd": "$svc = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'FORCEOPTI_SKIP:Служба Spooler отсутствует в системе — пропуск без изменений.' } else { Stop-Service -Name 'Spooler' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'Spooler' -StartupType Disabled; Write-Output 'Служба Spooler остановлена и отключена.' }",
     "revert_cmd": "$svc = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба Spooler отсутствует в системе.' } else { Set-Service -Name 'Spooler' -StartupType Automatic; Start-Service -Name 'Spooler' -ErrorAction SilentlyContinue; Write-Output 'Служба Spooler переведена в автоматический режим и запущена.' }",
     "check_cmd": "$s = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; ($null -ne $s) -and ($s.StartType -eq 'Disabled')"
   },
@@ -283,7 +283,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { throw 'Подходящие службы Xbox не найдены в системе.' }; Write-Output \"Отключено служб Xbox: $count\"",
+    "apply_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { Write-Output 'FORCEOPTI_SKIP:Перечисленные службы Xbox отсутствуют в системе — пропуск без изменений.' } else { Write-Output \"Отключено служб Xbox: $count\" }",
     "revert_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Set-Service -Name $n -StartupType Manual; $count++ } }; Write-Output \"Переведено в ручной режим (Manual): $count\"",
     "check_cmd": "$found = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -gt 0) -and (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
   },
@@ -314,7 +314,7 @@
   {
     "id": "cleanup_temp_and_dx_cache",
     "title": "Очистка временных файлов и кэша DirectX",
-    "description": "Удаляет временные файлы из %TEMP% и кэш шейдеров D3DSCache. Файлы, занятые работающими программами, безопасно пропускаются.",
+    "description": "Удаляет временные файлы из %TEMP% и кэш шейдеров D3DSCache. Файлы, занятые работающими программами, безопасно пропускаются. После очистки в первых матчах возможны статтеры от перекомпиляции шейдеров — не запускайте прямо перед замером FPS.",
     "category": "Cleanup",
     "risk": "safe",
     "kind": "action",
@@ -326,7 +326,7 @@
   {
     "id": "cleanup_gpu_shader_cache",
     "title": "Очистка кэша шейдеров NVIDIA и AMD",
-    "description": "Удаляет накопленный кэш шейдеров в каталогах NVIDIA (DXCache, GLCache) и AMD (DxCache, GLCache) с безопасным пропуском занятых файлов.",
+    "description": "Удаляет накопленный кэш шейдеров в каталогах NVIDIA (DXCache, GLCache) и AMD (DxCache, GLCache) с безопасным пропуском занятых файлов. После очистки в первых матчах возможны статтеры от перекомпиляции шейдеров — не запускайте прямо перед замером FPS.",
     "category": "Cleanup",
     "risk": "safe",
     "kind": "action",

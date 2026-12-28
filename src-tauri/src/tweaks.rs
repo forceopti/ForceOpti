@@ -11,6 +11,7 @@ use crate::models::{
 use crate::powershell;
 
 const TWEAKS_JSON: &str = include_str!("../resources/tweaks.json");
+const SKIP_OUTPUT_PREFIX: &str = "FORCEOPTI_SKIP:";
 
 #[derive(Debug, Deserialize)]
 struct BatchCheckItem {
@@ -242,6 +243,23 @@ fn not_found_result(id: &str) -> CommandResult {
     }
 }
 
+fn normalize_apply_result(mut result: CommandResult) -> (CommandResult, bool) {
+    if !result.success {
+        return (result, false);
+    }
+    let trimmed = result.stdout.trim();
+    if let Some(msg) = trimmed.strip_prefix(SKIP_OUTPUT_PREFIX) {
+        result.stdout = msg.trim().to_string();
+        if result.stderr.trim().is_empty() {
+            result.stderr =
+                "Предупреждение: целевые службы отсутствуют на этой сборке Windows, твик пропущен без статуса DRIFT."
+                    .to_string();
+        }
+        return (result, true);
+    }
+    (result, false)
+}
+
 pub fn apply_tweak_by_id(id: &str) -> CommandResult {
     let tweaks = match load_tweaks() {
         Ok(list) => list,
@@ -259,9 +277,13 @@ pub fn apply_tweak_by_id(id: &str) -> CommandResult {
         return not_found_result(id);
     };
 
-    let result = powershell::run_powershell(&tweak.apply_cmd);
+    let (result, skipped) = normalize_apply_result(powershell::run_powershell(&tweak.apply_cmd));
     if result.success && tweak.kind == TweakKind::Toggle {
-        baseline::mark_applied_by_app(&tweak.id);
+        if skipped {
+            baseline::unmark_applied_by_app(&tweak.id);
+        } else {
+            baseline::mark_applied_by_app(&tweak.id);
+        }
     }
     result
 }
@@ -303,8 +325,12 @@ pub fn revert_tweak_by_id(id: &str) -> CommandResult {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use super::{build_batch_check_script, classify_verify_status, load_tweaks};
-    use crate::models::{TweakCategory, TweakDefinition, TweakKind, TweakRisk, VerifyStatus};
+    use super::{
+        build_batch_check_script, classify_verify_status, load_tweaks, normalize_apply_result,
+    };
+    use crate::models::{
+        CommandResult, TweakCategory, TweakDefinition, TweakKind, TweakRisk, VerifyStatus,
+    };
 
     #[test]
     fn verify_status_classification_covers_all_states() {
@@ -526,10 +552,81 @@ mod tests {
             "gaming_disable_xbox_services",
         ] {
             assert!(
-                by_id[id].apply_cmd.contains("throw "),
-                "{id}.apply_cmd must throw when target service(s) are missing"
+                by_id[id].apply_cmd.contains("FORCEOPTI_SKIP:"),
+                "{id}.apply_cmd must emit FORCEOPTI_SKIP: when target service(s) are missing"
             );
         }
+
+        for id in [
+            "gaming_disable_fso",
+            "gaming_disable_mpo",
+            "gaming_mmcss_priority",
+            "gaming_network_throttling",
+            "gaming_enable_hags",
+            "power_high_performance",
+        ] {
+            assert_eq!(
+                by_id[id].risk,
+                TweakRisk::Moderate,
+                "{id} must have moderate risk to stay out of Safe preset"
+            );
+        }
+
+        let hp_desc = &by_id["power_high_performance"].description;
+        assert!(
+            hp_desc.contains("Intel Hybrid")
+                && hp_desc.contains("AMD X3D")
+                && hp_desc.contains("Power"),
+            "power_high_performance.description must mention Intel Hybrid, AMD X3D, and Power"
+        );
+
+        for id in ["cleanup_temp_and_dx_cache", "cleanup_gpu_shader_cache"] {
+            assert!(
+                by_id[id].description.contains("шейдеров"),
+                "{id}.description must warn about shader recompilation stutters"
+            );
+        }
+    }
+
+    #[test]
+    fn skipped_missing_service_does_not_cause_drift() {
+        let skipped_raw = CommandResult {
+            success: true,
+            stdout: "FORCEOPTI_SKIP:Служба SysMain отсутствует в системе — пропуск без изменений.".to_string(),
+            stderr: String::new(),
+            executed_cmd: "cmd".to_string(),
+        };
+        let (normalized, skipped) = normalize_apply_result(skipped_raw);
+        assert!(skipped);
+        assert!(normalized.success);
+        assert!(!normalized.stdout.contains("FORCEOPTI_SKIP:"));
+        assert!(normalized.stdout.contains("SysMain"));
+        assert!(normalized.stderr.contains("DRIFT"));
+
+        assert_eq!(
+            classify_verify_status(TweakKind::Toggle, false, true, false, false),
+            VerifyStatus::Inactive
+        );
+
+        let normal_raw = CommandResult {
+            success: true,
+            stdout: "Служба SysMain остановлена и отключена.".to_string(),
+            stderr: String::new(),
+            executed_cmd: "cmd".to_string(),
+        };
+        let (normal_res, normal_skipped) = normalize_apply_result(normal_raw);
+        assert!(!normal_skipped);
+        assert_eq!(normal_res.stdout, "Служба SysMain остановлена и отключена.");
+
+        let err_raw = CommandResult {
+            success: false,
+            stdout: "FORCEOPTI_SKIP:ignored".to_string(),
+            stderr: "Access denied".to_string(),
+            executed_cmd: "cmd".to_string(),
+        };
+        let (err_res, err_skipped) = normalize_apply_result(err_raw);
+        assert!(!err_skipped);
+        assert!(!err_res.success);
     }
 
     #[test]
