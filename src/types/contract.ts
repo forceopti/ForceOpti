@@ -246,3 +246,22 @@ export interface UiPrefs {
   theme: UiTheme;
   glass: boolean;
 }
+
+export type DiagnosticStatus = "ok" | "warn" | "na";
+
+export interface DiagnosticItem {
+  id: string;
+  title: string;
+  status: DiagnosticStatus;
+  current_value: string;
+  summary_ru: string;
+  where_to_fix: string;
+}
+
+export interface SystemDiagnostics {
+  scanned_at: string;
+  ok_count: number;
+  warn_count: number;
+  na_count: number;
+  items: DiagnosticItem[];
+}

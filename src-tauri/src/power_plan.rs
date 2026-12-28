@@ -52,6 +52,18 @@ pub const POWERCFG_ALLOWLIST: &[PowerSettingSpec] = &[
         description: "0-100% минимальной частоты процессора при питании от сети",
     },
     PowerSettingSpec {
+        key: "cpu_min_c1_ac",
+        alias: "PROCTHROTTLEMIN1",
+        title_ru: "Минимальное состояние CPU · Class 1 P-ядра (от сети)",
+        subgroup_guid: SUB_PROCESSOR_GUID,
+        setting_guid: "893dee8e-2bef-41e0-89c6-b55d0929964d",
+        ac_or_dc: "ac",
+        unit: "%",
+        min_val: 0,
+        max_val: 100,
+        description: "0-100% минимальной частоты P-ядер (Class 1) при питании от сети",
+    },
+    PowerSettingSpec {
         key: "cpu_max_ac",
         alias: "PROCTHROTTLEMAX",
         title_ru: "Максимальное состояние CPU (от сети)",
@@ -354,6 +366,18 @@ pub const POWERCFG_ALLOWLIST: &[PowerSettingSpec] = &[
         description: "0-100% минимальной частоты процессора при работе от батареи",
     },
     PowerSettingSpec {
+        key: "cpu_min_c1_dc",
+        alias: "PROCTHROTTLEMIN1",
+        title_ru: "Минимальное состояние CPU · Class 1 P-ядра (от батареи)",
+        subgroup_guid: SUB_PROCESSOR_GUID,
+        setting_guid: "893dee8e-2bef-41e0-89c6-b55d0929964d",
+        ac_or_dc: "dc",
+        unit: "%",
+        min_val: 0,
+        max_val: 100,
+        description: "0-100% минимальной частоты P-ядер (Class 1) при работе от батареи",
+    },
+    PowerSettingSpec {
         key: "cpu_max_dc",
         alias: "PROCTHROTTLEMAX",
         title_ru: "Максимальное состояние CPU (от батареи)",
@@ -551,6 +575,24 @@ fn find_allowlist_spec(
     POWERCFG_ALLOWLIST.iter().find(|spec| {
         spec.subgroup_guid == sub && spec.setting_guid == set && spec.ac_or_dc == mode
     })
+}
+
+pub fn resolve_setting_title_ru(
+    spec: &PowerSettingSpec,
+    topology: Option<&CpuTopology>,
+) -> String {
+    let is_intel_hybrid = topology.is_some_and(|t| t.arch == "intel_hybrid");
+    if !is_intel_hybrid {
+        return spec.title_ru.to_string();
+    }
+    match spec.key {
+        "cpu_min_ac" => "Минимальное состояние CPU · Class 0 E-ядра (от сети)".to_string(),
+        "cpu_min_dc" => "Минимальное состояние CPU · Class 0 E-ядра (от батареи)".to_string(),
+        _ if spec.title_ru.contains("Class 0") && !spec.title_ru.contains("Class 0 E-ядра") => {
+            spec.title_ru.replace("Class 0", "Class 0 E-ядра")
+        }
+        _ => spec.title_ru.to_string(),
+    }
 }
 
 fn find_allowlist_spec_by_key(key: &str) -> Option<&'static PowerSettingSpec> {
@@ -1089,7 +1131,8 @@ pub fn build_arch_power_plan(
                 push_target(&mut targets, "cpu_min_cores_c0_ac", 50, "Держит половину E-ядер готовыми под фон.");
                 push_target(&mut targets, "cpu_max_cores_c1_ac", 100, "Все P-ядра доступны без ограничений.");
                 push_target(&mut targets, "cpu_max_cores_c0_ac", 100, "Все E-ядра доступны в многопотоке.");
-                push_target(&mut targets, "cpu_min_ac", 5, "Позволяет сбрасывать частоту в простое, не залипая на макс. GHz.");
+                push_target(&mut targets, "cpu_min_ac", 5, "Позволяет E-ядрам сбрасывать частоту в простое, не залипая на макс. GHz.");
+                push_target(&mut targets, "cpu_min_c1_ac", 5, "Позволяет P-ядрам сбрасывать частоту в полном простое без залипания на макс. GHz.");
                 push_target(&mut targets, "cpu_max_ac", 100, "Полная частота P/E-ядер в играх.");
                 push_target(&mut targets, "cpu_boost_mode_ac", 2, "Агрессивный Turbo Boost при скачках нагрузки.");
                 push_target(&mut targets, "cpu_sched_policy_ac", 2, "Приоритет производительных P-ядер для игровых потоков.");
@@ -1108,7 +1151,8 @@ pub fn build_arch_power_plan(
                 push_target(&mut targets, "cpu_epp_c0_ac", 35, "Сбалансированная работа E-ядер.");
                 push_target(&mut targets, "cpu_min_cores_c1_ac", 50, "Половина P-ядер активна для ровного старта сцен.");
                 push_target(&mut targets, "cpu_min_cores_c0_ac", 10, "Фоновые E-ядра паркуются в простое.");
-                push_target(&mut targets, "cpu_min_ac", 5, "Снижение частот и температур в простое.");
+                push_target(&mut targets, "cpu_min_ac", 5, "Снижение частот и температур E-ядер в простое.");
+                push_target(&mut targets, "cpu_min_c1_ac", 5, "Снижение частот и температур P-ядер в простое.");
                 push_target(&mut targets, "cpu_max_ac", 100, "Полная производительность в играх.");
                 push_target(&mut targets, "cpu_boost_mode_ac", 4, "Эффективно агрессивный Turbo Boost.");
                 push_target(&mut targets, "cpu_sched_policy_ac", 2, "Предпочтение P-ядер для основных потоков.");
@@ -1123,7 +1167,8 @@ pub fn build_arch_power_plan(
                 push_target(&mut targets, "cpu_epp_c0_ac", 65, "Экономичная работа E-ядер.");
                 push_target(&mut targets, "cpu_min_cores_c1_ac", 10, "Разрешена парковка лишних P-ядер.");
                 push_target(&mut targets, "cpu_min_cores_c0_ac", 4, "Штатная парковка E-ядер.");
-                push_target(&mut targets, "cpu_min_ac", 5, "Минимальные частоты и шум в простое.");
+                push_target(&mut targets, "cpu_min_ac", 5, "Минимальные частоты и шум E-ядер в простое.");
+                push_target(&mut targets, "cpu_min_c1_ac", 5, "Минимальные частоты и шум P-ядер в простое.");
                 push_target(&mut targets, "cpu_max_ac", 100, "Сохраняет полный потолок без жёсткого троттлинга.");
                 push_target(&mut targets, "cpu_boost_mode_ac", 3, "Эффективно включённый Turbo Boost без скачков.");
                 push_target(&mut targets, "cpu_sched_policy_ac", 5, "Автоматическое распределение нагрузки.");
@@ -1137,7 +1182,8 @@ pub fn build_arch_power_plan(
                 push_target(&mut targets, "cpu_epp_c0_ac", 80, "Приоритет экономии E-ядер.");
                 push_target(&mut targets, "cpu_min_cores_c1_ac", 0, "Максимальная парковка простаивающих P-ядер.");
                 push_target(&mut targets, "cpu_min_cores_c0_ac", 0, "Парковка простаивающих E-ядер.");
-                push_target(&mut targets, "cpu_min_ac", 5, "Низкие частоты в простое.");
+                push_target(&mut targets, "cpu_min_ac", 5, "Низкие частоты E-ядер в простое.");
+                push_target(&mut targets, "cpu_min_c1_ac", 5, "Низкие частоты P-ядер в простое.");
                 push_target(&mut targets, "cpu_max_ac", 90, "Ограничивает пиковое потребление.");
                 push_target(&mut targets, "cpu_boost_mode_ac", 3, "Эффективный буст без агрессивного жора.");
                 push_target(&mut targets, "cpu_sched_policy_ac", 4, "Предпочтение энергоэффективных E-ядер.");
@@ -1246,6 +1292,9 @@ pub fn build_arch_power_plan(
         match goal {
             PowerPlanGoal::BatterySaver => {
                 push_target(&mut targets, "cpu_min_dc", 5, "Минимальная частота от батареи.");
+                if topology.arch == "intel_hybrid" {
+                    push_target(&mut targets, "cpu_min_c1_dc", 5, "Минимальная частота P-ядер от батареи.");
+                }
                 push_target(&mut targets, "cpu_max_dc", 75, "Продлевает автономность ноутбука.");
                 push_target(&mut targets, "cpu_epp_c0_dc", 85, "Макс. экономия от батареи.");
                 push_target(&mut targets, "cpu_epp_c1_dc", 80, "Экономный режим P-ядер от батареи.");
@@ -1256,6 +1305,9 @@ pub fn build_arch_power_plan(
             _ => {
                 // Keep DC conservative even on gaming/esports laptop profiles so unplugging doesn't drain battery.
                 push_target(&mut targets, "cpu_min_dc", 5, "Экономичный простой при работе от батареи.");
+                if topology.arch == "intel_hybrid" {
+                    push_target(&mut targets, "cpu_min_c1_dc", 5, "Экономичный простой P-ядер от батареи.");
+                }
                 push_target(&mut targets, "cpu_max_dc", 90, "Бережёт аккумулятор без розетки.");
                 push_target(&mut targets, "cpu_epp_c0_dc", 60, "Умеренный отклик от батареи.");
                 push_target(&mut targets, "cpu_epp_c1_dc", 50, "Умеренный отклик P-ядер от батареи.");
@@ -1273,15 +1325,31 @@ fn compute_idle_behavior_ru(changes: &[PowerPlanSettingChange]) -> String {
         .iter()
         .find(|c| c.key == "cpu_min_ac" && c.supported)
         .map(|c| c.proposed_value);
-    let epp_p = changes
+    let epp_c1 = changes
         .iter()
-        .find(|c| (c.key == "cpu_epp_c1_ac" || c.key == "cpu_epp_c0_ac") && c.supported)
+        .find(|c| c.key == "cpu_epp_c1_ac" && c.supported)
         .map(|c| c.proposed_value);
+    let epp_c0 = changes
+        .iter()
+        .find(|c| c.key == "cpu_epp_c0_ac" && c.supported)
+        .map(|c| c.proposed_value);
+    let epp_primary = epp_c1.or(epp_c0);
 
-    match (min_ac, epp_p) {
-        (Some(min), _) if min >= 80 => {
-            format!("Простой: держит повышенную частоту (мин. {min}%).")
+    if let Some(min) = min_ac {
+        if min >= 80 {
+            return format!("Простой: держит повышенную частоту (мин. {min}%).");
         }
+    }
+
+    if epp_c1 == Some(0) {
+        return "Простой: при движении мыши и фоновой активности P-ядра быстро поднимают частоту (PERFEPP1 = 0%), а в полном простое уходят в сон за счёт IDLEDISABLE = 0.".to_string();
+    }
+
+    if epp_c0 == Some(0) {
+        return "Простой: при движении мыши и фоновой активности CPU быстро поднимает частоту (EPP 0%), а в полном простое сбрасывает частоты и уходит в сон за счёт IDLEDISABLE = 0.".to_string();
+    }
+
+    match (min_ac, epp_primary) {
         (Some(min), Some(epp)) => {
             format!(
                 "Простой: сбрасывает частоты (мин. {min}%), быстрый буст в нагрузке (EPP {epp}%)."
@@ -1326,6 +1394,9 @@ pub fn propose_offline_power_plan(goal: PowerPlanGoal) -> Result<AiPowerPlanProp
 
         let supported = snapshot.supported_guids.is_empty()
             || snapshot.supported_guids.contains(spec.setting_guid);
+        if spec.alias == "PROCTHROTTLEMIN1" && !supported {
+            continue;
+        }
         let current_val = if supported {
             snapshot.current_values.get(spec.key).copied()
         } else {
@@ -1344,7 +1415,7 @@ pub fn propose_offline_power_plan(goal: PowerPlanGoal) -> Result<AiPowerPlanProp
         changes.push(PowerPlanSettingChange {
             key: spec.key.to_string(),
             alias: spec.alias.to_string(),
-            title_ru: spec.title_ru.to_string(),
+            title_ru: resolve_setting_title_ru(spec, Some(&topology)),
             subgroup_guid: spec.subgroup_guid.to_string(),
             setting_guid: spec.setting_guid.to_string(),
             ac_or_dc: spec.ac_or_dc.to_string(),
@@ -1539,7 +1610,7 @@ pub fn parse_and_validate_ai_power_plan_with_context(
         validated_changes.push(PowerPlanSettingChange {
             key: spec.key.to_string(),
             alias: spec.alias.to_string(),
-            title_ru: spec.title_ru.to_string(),
+            title_ru: resolve_setting_title_ru(spec, topology),
             subgroup_guid: spec.subgroup_guid.to_string(),
             setting_guid: spec.setting_guid.to_string(),
             ac_or_dc: spec.ac_or_dc.to_string(),
@@ -1638,7 +1709,7 @@ pub async fn propose_ai_power_plan(
             serde_json::json!({
                 "key": s.key,
                 "alias": s.alias,
-                "title": s.title_ru,
+                "title": resolve_setting_title_ru(s, Some(&topology)),
                 "subgroup_guid": s.subgroup_guid,
                 "setting_guid": s.setting_guid,
                 "ac_or_dc": s.ac_or_dc,
@@ -1964,7 +2035,8 @@ mod tests {
         compute_idle_behavior_ru, extract_guid, find_allowlist_spec_by_key,
         format_setting_value, goal_label_ru, parse_and_validate_ai_power_plan,
         parse_and_validate_ai_power_plan_with_context, parse_powercfg_qh_block,
-        parse_powercfg_qh_subgroup, truncate_utf8_safe, BALANCED_SCHEME_GUID,
+        parse_powercfg_qh_subgroup, resolve_setting_title_ru, truncate_utf8_safe,
+        BALANCED_SCHEME_GUID,
     };
     use crate::models::{PowerPlanGoal, PowerPlanSettingChange};
 
@@ -2504,5 +2576,80 @@ Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
             let idle_ru = compute_idle_behavior_ru(&changes);
             assert!(idle_ru.starts_with("Простой:"));
         }
+    }
+
+    #[test]
+    fn procthrottlemin1_in_allowlist_and_intel_hybrid_class0_e_core_labels() {
+        let spec_c1 = find_allowlist_spec_by_key("cpu_min_c1_ac")
+            .expect("cpu_min_c1_ac must exist in allowlist");
+        assert_eq!(spec_c1.alias, "PROCTHROTTLEMIN1");
+        assert_eq!(spec_c1.setting_guid, "893dee8e-2bef-41e0-89c6-b55d0929964d");
+
+        let intel_hybrid = classify_cpu_topology(
+            "14th Gen Intel(R) Core(TM) i5-14400F",
+            10,
+            16,
+            "Desktop",
+            "RTX 4070",
+            Some((6, 4)),
+        );
+        let amd_ryzen = classify_cpu_topology(
+            "AMD Ryzen 7 7800X3D 8-Core Processor",
+            8,
+            16,
+            "Desktop",
+            "RTX 4080",
+            None,
+        );
+
+        let epp_c0 = find_allowlist_spec_by_key("cpu_epp_c0_ac").unwrap();
+        let min_c0 = find_allowlist_spec_by_key("cpu_min_ac").unwrap();
+
+        assert!(
+            resolve_setting_title_ru(epp_c0, Some(&intel_hybrid)).contains("Class 0 E-ядра"),
+            "intel_hybrid Class 0 label must clarify E-ядра"
+        );
+        assert!(
+            resolve_setting_title_ru(min_c0, Some(&intel_hybrid)).contains("Class 0 E-ядра"),
+            "intel_hybrid PROCTHROTTLEMIN label must clarify Class 0 E-ядра"
+        );
+        assert!(
+            !resolve_setting_title_ru(epp_c0, Some(&amd_ryzen)).contains("E-ядра"),
+            "non-hybrid CPU should not be labeled E-ядра"
+        );
+
+        let targets = build_arch_power_plan(&intel_hybrid, PowerPlanGoal::Esports);
+        assert!(
+            targets.iter().any(|t| t.key == "cpu_min_c1_ac" && t.value == 5),
+            "intel_hybrid Esports must include PROCTHROTTLEMIN1 = 5%"
+        );
+
+        let changes: Vec<PowerPlanSettingChange> = targets
+            .into_iter()
+            .filter_map(|target| {
+                let spec = find_allowlist_spec_by_key(target.key)?;
+                Some(PowerPlanSettingChange {
+                    key: spec.key.to_string(),
+                    alias: spec.alias.to_string(),
+                    title_ru: resolve_setting_title_ru(spec, Some(&intel_hybrid)),
+                    subgroup_guid: spec.subgroup_guid.to_string(),
+                    setting_guid: spec.setting_guid.to_string(),
+                    ac_or_dc: spec.ac_or_dc.to_string(),
+                    unit: spec.unit.to_string(),
+                    supported: true,
+                    current_value: Some(5),
+                    current_display: "5%".to_string(),
+                    proposed_value: target.value,
+                    proposed_display: format_setting_value(spec.unit, target.value),
+                    reason_ru: target.reason_ru.to_string(),
+                })
+            })
+            .collect();
+
+        let idle_ru = compute_idle_behavior_ru(&changes);
+        assert!(
+            idle_ru.contains("движении мыши") && idle_ru.contains("IDLEDISABLE = 0"),
+            "idle_behavior_ru for Esports with PERFEPP1=0% must explain mouse/background boost and IDLEDISABLE=0, got: {idle_ru}"
+        );
     }
 }

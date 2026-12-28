@@ -13,6 +13,7 @@ import type {
   KillProcessesResult,
   PowerPlanGoal,
   PowerPlanState,
+  SystemDiagnostics,
   SystemStats,
   TweakWithStatus,
   UiPrefs,
@@ -509,6 +510,101 @@ export async function verifyTweaks(): Promise<TweakWithStatus[]> {
     return invoke<TweakWithStatus[]>("verify_tweaks");
   }
   return mockTweaksState.map((item) => ({ ...item }));
+}
+
+export async function runSystemDiagnostics(): Promise<SystemDiagnostics> {
+  if (isTauriRuntime()) {
+    return invoke<SystemDiagnostics>("run_system_diagnostics");
+  }
+  return {
+    scanned_at: new Date().toISOString(),
+    ok_count: 6,
+    warn_count: 2,
+    na_count: 1,
+    items: [
+      {
+        id: "vbs_hvci",
+        title: "VBS / Изоляция ядра",
+        status: "warn",
+        current_value: "Включено (HVCI)",
+        summary_ru:
+          "Может снижать FPS на 3–10%. Отключение ослабляет защиту ОС и иногда блокируется античитами.",
+        where_to_fix: "Windows · Безопасность устройства → Изоляция ядра",
+      },
+      {
+        id: "hags",
+        title: "HAGS (планирование GPU)",
+        status: "ok",
+        current_value: "Включено",
+        summary_ru:
+          "Аппаратное планирование GPU активно (поддерживается генерация кадров).",
+        where_to_fix: "Windows",
+      },
+      {
+        id: "game_mode",
+        title: "Игровой режим Windows",
+        status: "ok",
+        current_value: "Включено",
+        summary_ru:
+          "Game Mode снижает фоновую активность обновлений и уведомлений во время игры.",
+        where_to_fix: "Windows",
+      },
+      {
+        id: "windowed_opt",
+        title: "Оптимизация игр в окне",
+        status: "ok",
+        current_value: "Включено",
+        summary_ru:
+          "Модель Flip Model активна — задержка в оконном режиме без рамок минимальна.",
+        where_to_fix: "Windows",
+      },
+      {
+        id: "monitor_hz",
+        title: "Герцовка монитора",
+        status: "ok",
+        current_value: "240 Гц (макс. 240 Гц)",
+        summary_ru:
+          "Выбрана максимальная доступная частота обновления монитора.",
+        where_to_fix: "Windows",
+      },
+      {
+        id: "ram_xmp",
+        title: "ОЗУ: XMP/EXPO и каналы",
+        status: "ok",
+        current_value: "DDR5 6000 MT/s · 2/4 слот.",
+        summary_ru:
+          "Память работает в многоканальном режиме выше базовой JEDEC-частоты.",
+        where_to_fix: "BIOS",
+      },
+      {
+        id: "rebar",
+        title: "Resizable BAR",
+        status: "na",
+        current_value: "Н/Д",
+        summary_ru:
+          "Статус ReBAR не удалось безопасно прочитать без nvidia-smi.",
+        where_to_fix: "BIOS · Above 4G Decoding + Re-Size BAR",
+      },
+      {
+        id: "power_scheme",
+        title: "Схема электропитания",
+        status: "ok",
+        current_value: "Сбалансированная",
+        summary_ru:
+          "Схема питания не ограничивает производительность режимом Power Saver.",
+        where_to_fix: "Windows / вкладка Power",
+      },
+      {
+        id: "overlays",
+        title: "Фоновые оверлеи",
+        status: "warn",
+        current_value: "Discord, NVIDIA Overlay",
+        summary_ru:
+          "Оверлеи внедряются в рендер и могут добавлять микрофризы — отключите ненужные в настройках приложений.",
+        where_to_fix: "Настройки приложений (Discord / NVIDIA / Game Bar)",
+      },
+    ],
+  };
 }
 
 export async function getCpuTopology(): Promise<CpuTopology> {

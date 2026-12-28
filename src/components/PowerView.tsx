@@ -79,6 +79,20 @@ function formatModelName(raw: string): string {
   return raw.trim().replace(/^models\//i, "");
 }
 
+function formatPowerRowTitle(
+  titleRu: string,
+  arch: string | undefined
+): string {
+  if (
+    arch === "intel_hybrid" &&
+    titleRu.includes("Class 0") &&
+    !titleRu.includes("Class 0 E-ядра")
+  ) {
+    return titleRu.replace("Class 0", "Class 0 E-ядра");
+  }
+  return titleRu;
+}
+
 export function PowerView({
   specs,
   topology,
@@ -449,7 +463,13 @@ export function PowerView({
                                 className="px-5 py-3 text-on-surface font-medium"
                                 title={`${ch.subgroup_guid} / ${ch.setting_guid}`}
                               >
-                                <div>{ch.title_ru}</div>
+                                <div>
+                                  {formatPowerRowTitle(
+                                    ch.title_ru,
+                                    powerPlanProposal.topology?.arch ??
+                                      topology?.arch
+                                  )}
+                                </div>
                                 {ch.alias ? (
                                   <div className="text-[10px] text-on-surface-variant font-normal mt-0.5">
                                     {ch.alias} · {ch.ac_or_dc.toUpperCase()}

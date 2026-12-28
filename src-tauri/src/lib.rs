@@ -1,5 +1,6 @@
 mod baseline;
 mod cleaner;
+mod diagnostics;
 mod hardware;
 mod models;
 mod power_plan;
@@ -12,7 +13,8 @@ use tauri::{AppHandle, State};
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
     AnalyzeProcessesResult, CleanerMode, CommandResult, CpuTopology, HardwareSpecs,
-    KillProcessesResult, PowerPlanGoal, PowerPlanState, SystemStats, TweakWithStatus, UiPrefs,
+    KillProcessesResult, PowerPlanGoal, PowerPlanState, SystemDiagnostics, SystemStats,
+    TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -144,6 +146,13 @@ async fn get_hardware_specs(force_refresh: bool) -> Result<HardwareSpecs, String
 }
 
 #[tauri::command]
+async fn run_system_diagnostics() -> Result<SystemDiagnostics, String> {
+    tauri::async_runtime::spawn_blocking(diagnostics::run_system_diagnostics)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи run_system_diagnostics: {err}"))?
+}
+
+#[tauri::command]
 async fn verify_tweaks() -> Result<Vec<TweakWithStatus>, String> {
     tauri::async_runtime::spawn_blocking(tweaks::verify_tweaks)
         .await
@@ -223,6 +232,7 @@ pub fn run() {
             analyze_processes,
             kill_selected_processes,
             get_hardware_specs,
+            run_system_diagnostics,
             get_cpu_topology,
             verify_tweaks,
             propose_offline_power_plan,

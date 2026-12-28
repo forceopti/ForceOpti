@@ -4,19 +4,50 @@ import {
   CircuitBoard,
   Copy,
   Cpu,
+  Gauge,
   HardDrive,
   Laptop,
   MemoryStick,
   Monitor,
   RefreshCw,
 } from "lucide-react";
-import type { HardwareSpecs } from "../types/contract";
+import type {
+  DiagnosticStatus,
+  HardwareSpecs,
+  SystemDiagnostics,
+} from "../types/contract";
 
 export interface SystemViewProps {
   specs: HardwareSpecs | null;
   specsLoading: boolean;
   specsError: string | null;
   onRefreshSpecs: () => void;
+  diagnostics: SystemDiagnostics | null;
+  diagnosticsLoading: boolean;
+  diagnosticsError: string | null;
+  onRunDiagnostics: () => void;
+}
+
+function diagnosticStatusLabel(status: DiagnosticStatus): string {
+  switch (status) {
+    case "ok":
+      return "ОК";
+    case "warn":
+      return "Есть запас";
+    case "na":
+      return "Н/Д";
+  }
+}
+
+function diagnosticStatusClass(status: DiagnosticStatus): string {
+  switch (status) {
+    case "ok":
+      return "bg-ok-container text-ok";
+    case "warn":
+      return "bg-warn-container text-warn";
+    case "na":
+      return "bg-surface-highest text-on-surface-variant";
+  }
 }
 
 function GpuCardIcon() {
@@ -79,6 +110,10 @@ export function SystemView({
   specsLoading,
   specsError,
   onRefreshSpecs,
+  diagnostics,
+  diagnosticsLoading,
+  diagnosticsError,
+  onRunDiagnostics,
 }: SystemViewProps) {
   const [copiedSpecs, setCopiedSpecs] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -339,6 +374,110 @@ export function SystemView({
           </div>
         </section>
       ) : null}
+
+      <section className="fo-surface bg-surface-container rounded-[24px] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-2.5 text-[14px] font-semibold text-on-surface">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-[12px] bg-sticker-amber-bg text-sticker-amber-fg inline-flex items-center justify-center shrink-0"
+              >
+                <Gauge size={16} strokeWidth={1.85} />
+              </span>
+              <span>Диагностика тормозов</span>
+            </span>
+            <span className="text-[12px] text-on-surface-variant">
+              Только чтение · без изменений в системе
+            </span>
+            {diagnostics ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="h-6 px-2.5 rounded-full bg-ok-container text-ok text-[11px] font-medium tabular-nums inline-flex items-center">
+                  ОК: {diagnostics.ok_count}
+                </span>
+                <span className="h-6 px-2.5 rounded-full bg-warn-container text-warn text-[11px] font-medium tabular-nums inline-flex items-center">
+                  Есть запас: {diagnostics.warn_count}
+                </span>
+                <span className="h-6 px-2.5 rounded-full bg-surface-high text-on-surface-variant text-[11px] font-medium tabular-nums inline-flex items-center">
+                  Н/Д: {diagnostics.na_count}
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            onClick={onRunDiagnostics}
+            disabled={diagnosticsLoading}
+            className="h-8 px-3.5 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={13}
+              strokeWidth={1.75}
+              className={
+                diagnosticsLoading
+                  ? "animate-spin text-primary"
+                  : "text-on-surface-variant"
+              }
+            />
+            <span>Пересканировать</span>
+          </button>
+        </div>
+
+        {diagnosticsError ? (
+          <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-3 text-[12px] break-words">
+            {diagnosticsError}
+          </div>
+        ) : null}
+
+        {diagnosticsLoading && !diagnostics ? (
+          <div className="rounded-[16px] bg-surface-high/50 px-4 py-8 text-center text-[12px] text-on-surface-variant">
+            Проверка скрытых ограничителей производительности...
+          </div>
+        ) : diagnostics ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {diagnostics.items.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-[16px] bg-surface-high/60 p-3.5 flex flex-col justify-between gap-2"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-on-surface leading-snug">
+                      {item.title}
+                    </span>
+                    <span
+                      className={[
+                        "px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0",
+                        diagnosticStatusClass(item.status),
+                      ].join(" ")}
+                    >
+                      {diagnosticStatusLabel(item.status)}
+                    </span>
+                  </div>
+
+                  <div className="text-[12px] font-medium tabular-nums text-on-surface break-words">
+                    {item.current_value}
+                  </div>
+
+                  <p className="text-[11px] leading-snug text-on-surface-variant">
+                    {item.summary_ru}
+                  </p>
+                </div>
+
+                {item.where_to_fix && item.status !== "ok" ? (
+                  <div className="pt-1 text-[11px] text-on-surface-variant border-t border-outline-variant/40">
+                    Где править:{" "}
+                    <span className="text-on-surface font-medium">
+                      {item.where_to_fix}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

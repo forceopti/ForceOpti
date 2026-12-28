@@ -328,3 +328,30 @@ pub struct UiPrefs {
     #[serde(default)]
     pub glass: bool,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosticStatus {
+    Ok,
+    Warn,
+    Na,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiagnosticItem {
+    pub id: String,
+    pub title: String,
+    pub status: DiagnosticStatus,
+    pub current_value: String,
+    pub summary_ru: String,
+    pub where_to_fix: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SystemDiagnostics {
+    pub scanned_at: String,
+    pub ok_count: usize,
+    pub warn_count: usize,
+    pub na_count: usize,
+    pub items: Vec<DiagnosticItem>,
+}

@@ -33,6 +33,7 @@ import {
   restartAsAdmin,
   revertAiPowerPlan,
   revertTweak,
+  runSystemDiagnostics,
   saveAiConfig,
   saveUiPrefs,
   testAiConnection,
@@ -56,6 +57,7 @@ import type {
   PowerPlanGoal,
   PowerPlanState,
   PresetProgress,
+  SystemDiagnostics,
   SystemStats,
   TweakWithStatus,
   UiTheme,
@@ -147,6 +149,11 @@ export default function App() {
   const [cpuTopology, setCpuTopology] = useState<CpuTopology | null>(null);
   const [hardwareLoading, setHardwareLoading] = useState(false);
   const [hardwareError, setHardwareError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<SystemDiagnostics | null>(
+    null
+  );
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const [tweaksVerifying, setTweaksVerifying] = useState(false);
   const [powerPlanState, setPowerPlanState] = useState<PowerPlanState | null>(
     null
@@ -377,6 +384,23 @@ export default function App() {
       .finally(() => {
         if (mountedRef.current) {
           setHardwareLoading(false);
+        }
+      });
+    setDiagnosticsLoading(true);
+    void runSystemDiagnostics()
+      .then((diag) => {
+        if (mountedRef.current) {
+          setDiagnostics(diag);
+        }
+      })
+      .catch((error) => {
+        if (mountedRef.current) {
+          setDiagnosticsError(toErrorMessage(error));
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) {
+          setDiagnosticsLoading(false);
         }
       });
   }, []);
@@ -1084,6 +1108,47 @@ export default function App() {
     }
   }, [appendLog, hardwareLoading]);
 
+  const handleRunDiagnostics = useCallback(async () => {
+    if (diagnosticsLoading) return;
+    setDiagnosticsLoading(true);
+    setDiagnosticsError(null);
+    const start = performance.now();
+    try {
+      const diag = await runSystemDiagnostics();
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        setDiagnostics(diag);
+        appendLog(
+          "Диагностика тормозов",
+          durationMs,
+          {
+            success: true,
+            stdout: `ОК: ${diag.ok_count}, Есть запас: ${diag.warn_count}, Н/Д: ${diag.na_count}`,
+            stderr: "",
+            executed_cmd: "run_system_diagnostics",
+          },
+          diag.warn_count > 0 ? "warn" : "ok"
+        );
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        setDiagnosticsError(msg);
+        appendLog("Диагностика тормозов", durationMs, {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "run_system_diagnostics",
+        });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setDiagnosticsLoading(false);
+      }
+    }
+  }, [appendLog, diagnosticsLoading]);
+
   const handleVerifyTweaks = useCallback(async () => {
     if (tweaksVerifying || tweaksLoading || presetRunningRef.current) return;
     setTweaksVerifying(true);
@@ -1377,6 +1442,10 @@ export default function App() {
               specsLoading={hardwareLoading}
               specsError={hardwareError}
               onRefreshSpecs={() => void handleRefreshHardware()}
+              diagnostics={diagnostics}
+              diagnosticsLoading={diagnosticsLoading}
+              diagnosticsError={diagnosticsError}
+              onRunDiagnostics={() => void handleRunDiagnostics()}
             />
           ) : null}
 
