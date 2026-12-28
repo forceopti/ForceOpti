@@ -213,38 +213,138 @@ fn save_power_plan_state(state: &PowerPlanState) -> Result<(), String> {
 #[derive(Debug, Deserialize)]
 struct CurrentPowerSnapshot {
     active_guid: String,
-    values: HashMap<String, u32>,
+    blocks: HashMap<String, String>,
+}
+
+fn extract_hex_after_colon(line: &str) -> Option<u32> {
+    let (_, rhs) = line.split_once(':')?;
+    let rhs_trim = rhs.trim();
+    let idx = rhs_trim.find("0x").or_else(|| rhs_trim.find("0X"))?;
+    let hex_part = &rhs_trim[idx + 2..];
+    let digits: String = hex_part
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit())
+        .collect();
+    if digits.is_empty() || digits.len() > 8 {
+        return None;
+    }
+    u32::from_str_radix(&digits, 16).ok()
+}
+
+fn is_range_metadata_line(line_lower: &str) -> bool {
+    const METADATA_MARKERS: &[&str] = &[
+        "минимальная",
+        "максимальная",
+        "возможная настройка",
+        "шаг",
+        "единица",
+        "minimum",
+        "maximum",
+        "possible setting",
+        "increment",
+        "units",
+    ];
+    METADATA_MARKERS.iter().any(|m| line_lower.contains(m))
+}
+
+pub fn parse_powercfg_qh_block(block: &str) -> (Option<u32>, Option<u32>) {
+    let mut ac: Option<u32> = None;
+    let mut dc: Option<u32> = None;
+
+    for raw_line in block.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let lower = line.to_lowercase();
+        if lower.contains("текущий индекс настройки питания от сети:")
+            || lower.contains("current ac power setting index:")
+        {
+            if let Some(val) = extract_hex_after_colon(line) {
+                ac = Some(val);
+            }
+        } else if lower.contains("текущий индекс настройки питания от батарей:")
+            || lower.contains("текущий индекс настройки питания от батареи:")
+            || lower.contains("current dc power setting index:")
+        {
+            if let Some(val) = extract_hex_after_colon(line) {
+                dc = Some(val);
+            }
+        }
+    }
+
+    if ac.is_some() || dc.is_some() {
+        return (ac, dc);
+    }
+
+    let non_empty: Vec<&str> = block
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    if non_empty.len() >= 2 {
+        let pair = &non_empty[non_empty.len() - 2..];
+        let first_lower = pair[0].to_lowercase();
+        let second_lower = pair[1].to_lowercase();
+        if !is_range_metadata_line(&first_lower) && !is_range_metadata_line(&second_lower) {
+            if let (Some(a), Some(d)) = (
+                extract_hex_after_colon(pair[0]),
+                extract_hex_after_colon(pair[1]),
+            ) {
+                return (Some(a), Some(d));
+            }
+        }
+    }
+
+    (None, None)
 }
 
 fn read_current_power_settings() -> Result<(String, HashMap<String, u32>), String> {
     let mut script = String::from(
-        "$activeOut = (powercfg /getactivescheme 2>$null) -join ' '\n\
+        "$OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n\
+         [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n\
+         $activeOut = (powercfg /getactivescheme 2>$null) -join ' '\n\
          $activeGuid = ''\n\
          if ($activeOut -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { $activeGuid = $Matches[1].ToLowerInvariant() }\n\
-         $vals = @{}\n",
+         $blocks = @{}\n",
     );
 
+    let mut seen_pairs: Vec<(&str, &str)> = Vec::new();
     for spec in POWERCFG_ALLOWLIST {
-        let idx = if spec.ac_or_dc == "dc" { 1 } else { 0 };
-        script.push_str(&format!(
-            "$q = (powercfg /qh SCHEME_CURRENT {sub} {set} 2>$null) -join ' '\n\
-             $m = [regex]::Matches($q, '0x([0-9a-fA-F]{{8}})')\n\
-             if ($m.Count -gt {idx}) {{ $vals['{key}'] = [Convert]::ToUInt32($m[{idx}].Groups[1].Value, 16) }}\n",
-            sub = spec.subgroup_guid,
-            set = spec.setting_guid,
-            idx = idx,
-            key = spec.key,
-        ));
+        let pair = (spec.subgroup_guid, spec.setting_guid);
+        if !seen_pairs.contains(&pair) {
+            seen_pairs.push(pair);
+            script.push_str(&format!(
+                "$q = (powercfg /qh SCHEME_CURRENT {sub} {set} 2>$null) -join \"`n\"\n\
+                 $blocks['{sub}|{set}'] = $q\n",
+                sub = spec.subgroup_guid,
+                set = spec.setting_guid,
+            ));
+        }
     }
 
     script.push_str(
-        "ConvertTo-Json -InputObject ([pscustomobject]@{ active_guid = $activeGuid; values = $vals }) -Compress -Depth 3\n",
+        "ConvertTo-Json -InputObject ([pscustomobject]@{ active_guid = $activeGuid; blocks = $blocks }) -Compress -Depth 3\n",
     );
 
     let raw = powershell::run_powershell_raw(&script)?;
     let parsed: CurrentPowerSnapshot = serde_json::from_str(&raw)
         .map_err(|err| format!("Не удалось разобрать текущие параметры powercfg: {err}"))?;
-    Ok((parsed.active_guid, parsed.values))
+
+    let mut values = HashMap::new();
+    for spec in POWERCFG_ALLOWLIST {
+        let block_key = format!("{}|{}", spec.subgroup_guid, spec.setting_guid);
+        if let Some(block) = parsed.blocks.get(&block_key) {
+            let (ac, dc) = parse_powercfg_qh_block(block);
+            let chosen = if spec.ac_or_dc == "dc" { dc } else { ac };
+            if let Some(val) = chosen {
+                values.insert(spec.key.to_string(), val);
+            }
+        }
+    }
+
+    Ok((parsed.active_guid, values))
 }
 
 #[derive(Debug, Deserialize)]
@@ -318,7 +418,7 @@ pub fn parse_and_validate_ai_power_plan(
         let current_val = current_values.get(spec.key).copied();
         let current_display = current_val
             .map(|v| format_setting_value(spec.unit, v))
-            .unwrap_or_else(|| "—".to_string());
+            .unwrap_or_else(|| "н/д".to_string());
         let proposed_display = format_setting_value(spec.unit, proposed_u32);
         let reason = item.reason_ru.trim();
 
@@ -646,7 +746,7 @@ pub fn revert_ai_power_plan() -> CommandResult {
 mod tests {
     use std::collections::HashMap;
 
-    use super::parse_and_validate_ai_power_plan;
+    use super::{parse_and_validate_ai_power_plan, parse_powercfg_qh_block};
     use crate::models::PowerPlanGoal;
 
     #[test]
@@ -765,5 +865,92 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("Недопустимый режим питания"), "unexpected err: {err}");
+    }
+
+    #[test]
+    fn parse_powercfg_qh_russian_range_block() {
+        let block = "\
+GUID схемы питания: 381b4222-f694-41f0-9685-ff5bb260df2e  (Сбалансированная)
+  GUID подгруппы: 54533251-82be-4824-96c1-47b60b740d00  (Управление питанием процессора)
+    GUID параметра питания: 893dee8e-2bef-41e0-89c6-b55d0929964c  (Минимальное состояние процессора)
+      Минимальная возможная настройка: 0x00000000
+      Максимальная возможная настройка: 0x00000064
+      Шаг возможной настройки: 0x00000001
+      Единицы возможной настройки: %
+    Текущий индекс настройки питания от сети: 0x00000064
+    Текущий индекс настройки питания от батарей: 0x00000005";
+
+        let (ac, dc) = parse_powercfg_qh_block(block);
+        assert_eq!(ac, Some(100));
+        assert_eq!(dc, Some(5));
+    }
+
+    #[test]
+    fn parse_powercfg_qh_english_block() {
+        let block = "\
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+  Subgroup GUID: 54533251-82be-4824-96c1-47b60b740d00  (Processor power management)
+    Power Setting GUID: bc5038f7-23e0-4960-96da-33abaf5935ec  (Maximum processor state)
+      Minimum Possible Setting: 0x00000000
+      Maximum Possible Setting: 0x00000064
+      Possible Settings increment: 0x00000001
+      Possible Settings units: %
+    Current AC Power Setting Index: 0x00000064
+    Current DC Power Setting Index: 0x00000032";
+
+        let (ac, dc) = parse_powercfg_qh_block(block);
+        assert_eq!(ac, Some(100));
+        assert_eq!(dc, Some(50));
+    }
+
+    #[test]
+    fn parse_powercfg_qh_unknown_locale_fallback_uses_last_two_lines() {
+        let block = "\
+      Minimum: 0x00000000
+      Maximum: 0x00000064
+    Aktueller AC-Index: 0x00000064
+    Aktueller DC-Index: 0x00000005";
+
+        let (ac, dc) = parse_powercfg_qh_block(block);
+        assert_eq!(ac, Some(100));
+        assert_eq!(dc, Some(5));
+    }
+
+    #[test]
+    fn parse_powercfg_qh_missing_indices_returns_none() {
+        let block = "\
+      Минимальная возможная настройка: 0x00000000
+      Максимальная возможная настройка: 0x00000064
+      Шаг возможной настройки: 0x00000001";
+
+        let (ac, dc) = parse_powercfg_qh_block(block);
+        assert_eq!(ac, None);
+        assert_eq!(dc, None);
+    }
+
+    #[test]
+    fn missing_current_value_displays_na() {
+        let raw = r#"{
+  "plan_name": "Esports",
+  "summary_ru": "Test",
+  "changes": [
+    {
+      "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+      "setting_guid": "893dee8e-2bef-41e0-89c6-b55d0929964c",
+      "ac_or_dc": "ac",
+      "proposed_value": 100,
+      "reason_ru": "Max min state"
+    }
+  ]
+}"#;
+        let proposal = parse_and_validate_ai_power_plan(
+            raw,
+            PowerPlanGoal::Esports,
+            "381b4222-f694-41f0-9685-ff5bb260df2e",
+            &HashMap::new(),
+        )
+        .expect("valid proposal");
+        assert_eq!(proposal.changes[0].current_value, None);
+        assert_eq!(proposal.changes[0].current_display, "н/д");
     }
 }

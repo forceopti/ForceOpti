@@ -423,12 +423,22 @@ export function SystemView({
           </div>
         ) : null}
 
-        {powerPlanProposal ? (
+        {powerPlanProposal ? (() => {
+          const totalCount = powerPlanProposal.changes.length;
+          const changedCount = powerPlanProposal.changes.filter(
+            (ch) => ch.current_value === null || ch.current_value !== ch.proposed_value,
+          ).length;
+          return (
           <div className="border border-[#222226] bg-[#09090B] rounded-[8px] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#222226] flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-mono text-[13px] font-medium text-[#B8FF00]">
-                  {powerPlanProposal.plan_name}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono text-[13px] font-medium text-[#B8FF00]">
+                    {powerPlanProposal.plan_name}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-[4px] border border-[#222226] bg-[#111113] font-mono text-[11px] tabular-nums text-[#A1A1AA]">
+                    Изменений: {changedCount} из {totalCount}
+                  </span>
                 </div>
                 <div className="text-[12px] text-[#A1A1AA] mt-0.5">
                   {powerPlanProposal.summary_ru}
@@ -468,30 +478,49 @@ export function SystemView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#222226] text-[12px]">
-                  {powerPlanProposal.changes.map((ch) => (
-                    <tr key={ch.key}>
+                  {powerPlanProposal.changes.map((ch) => {
+                    const isUnchanged =
+                      ch.current_value !== null &&
+                      ch.current_value === ch.proposed_value;
+                    return (
+                    <tr key={ch.key} className={isUnchanged ? "opacity-60" : ""}>
                       <td className="px-4 py-2.5 text-[#EDEDED]">
                         {ch.title_ru}
                       </td>
                       <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                        <span className="text-[#71717A]">
-                          {ch.current_display}
-                        </span>
-                        <span className="mx-2 text-[#71717A]">→</span>
-                        <span className="text-[#B8FF00]">
-                          {ch.proposed_display}
-                        </span>
+                        {isUnchanged ? (
+                          <>
+                            <span className="text-[#71717A]">
+                              {ch.current_display || "н/д"}
+                            </span>
+                            <span className="ml-2 text-[11px] text-[#71717A]">
+                              без изменений
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[#71717A]">
+                              {ch.current_display || "н/д"}
+                            </span>
+                            <span className="mx-2 text-[#71717A]">→</span>
+                            <span className="text-[#B8FF00]">
+                              {ch.proposed_display}
+                            </span>
+                          </>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-[#A1A1AA]">
                         {ch.reason_ru}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </div>
-        ) : null}
+          );
+        })() : null}
       </section>
     </div>
   );
