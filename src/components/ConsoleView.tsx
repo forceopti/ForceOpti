@@ -1,4 +1,4 @@
-import { Trash2, X } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import type { ConsoleLogEntry } from "../types/contract";
 
 export interface ConsoleViewProps {
@@ -12,22 +12,29 @@ export function ConsoleView({
   onClear,
   onCloseDrawer,
 }: ConsoleViewProps) {
+  const lastLog = logs.length > 0 ? logs[0] : null;
+
   return (
     <section
       aria-label="Live Log"
-      className="h-[220px] shrink-0 bg-surface-low rounded-t-[20px] flex flex-col overflow-hidden"
+      className="fo-surface-bar h-[220px] shrink-0 bg-surface-low rounded-t-[20px] flex flex-col overflow-hidden"
     >
       <div className="h-10 shrink-0 px-5 flex items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-2">
-          <span className="text-[12px] font-semibold text-on-surface">
+        <div className="inline-flex items-center gap-2.5 min-w-0">
+          <span className="text-[12px] font-semibold text-on-surface shrink-0">
             Live Log
           </span>
-          <span className="px-2 py-0.5 rounded-full bg-surface-high font-mono tabular-nums text-[11px] text-on-surface-variant">
+          <span className="px-2 py-0.5 rounded-full bg-surface-high tabular-nums text-[11px] text-on-surface-variant shrink-0">
             {logs.length}
           </span>
+          {lastLog ? (
+            <span className="text-[12px] text-on-surface-variant truncate">
+              {lastLog.action}
+            </span>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onClear}
@@ -43,14 +50,14 @@ export function ConsoleView({
             aria-label="Скрыть Live Log"
             className="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high transition-colors duration-150"
           >
-            <X size={14} strokeWidth={1.75} />
+            <ChevronDown size={15} strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
         {logs.length === 0 ? (
-          <div className="px-4 py-8 text-[12px] font-mono text-on-surface-variant">
+          <div className="px-4 py-8 text-[12px] text-on-surface-variant">
             Журнал команд пуст. Примените твик или создайте точку восстановления
             для просмотра вывода.
           </div>

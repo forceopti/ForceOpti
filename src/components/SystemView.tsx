@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
+  CircuitBoard,
   Copy,
   Cpu,
   HardDrive,
   Laptop,
+  MemoryStick,
   Monitor,
   RefreshCw,
 } from "lucide-react";
@@ -15,6 +17,27 @@ export interface SystemViewProps {
   specsLoading: boolean;
   specsError: string | null;
   onRefreshSpecs: () => void;
+}
+
+function GpuCardIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="6" width="18" height="12" rx="2" />
+      <circle cx="9" cy="12" r="2.5" />
+      <circle cx="16" cy="12" r="2.5" />
+      <path d="M7 18v2M12 18v2M17 18v2" />
+    </svg>
+  );
 }
 
 function formatSpecsMarkdown(specs: HardwareSpecs): string {
@@ -90,11 +113,11 @@ export function SystemView({
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-[20px] font-semibold text-on-surface leading-tight">
+            <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-on-surface leading-tight">
               Паспорт системы
             </h1>
             {specs ? (
-              <span className="h-6 px-3 rounded-full bg-secondary-container text-on-secondary-container font-mono text-[11px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <span className="h-6 px-3 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <Laptop size={12} strokeWidth={1.75} />
                 <span>{specs.device_type}</span>
                 {specs.on_battery ? (
@@ -103,7 +126,7 @@ export function SystemView({
               </span>
             ) : null}
             {specs ? (
-              <span className="font-mono text-[12px] text-on-surface-variant">
+              <span className="text-[12px] tabular-nums text-on-surface-variant">
                 {specs.os.caption} {specs.os.display_version} ({specs.os.build_number})
               </span>
             ) : null}
@@ -123,7 +146,11 @@ export function SystemView({
             {copiedSpecs ? (
               <Check size={14} strokeWidth={1.75} className="text-ok" />
             ) : (
-              <Copy size={14} strokeWidth={1.75} className="text-on-surface-variant" />
+              <Copy
+                size={14}
+                strokeWidth={1.75}
+                className="text-on-surface-variant"
+              />
             )}
             <span>{copiedSpecs ? "Скопировано" : "Copy Specs"}</span>
           </button>
@@ -150,51 +177,68 @@ export function SystemView({
 
       {specsError ? (
         <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-3 flex items-start gap-2 text-[12px]">
-          <span className="font-mono break-words">{specsError}</span>
+          <span className="break-words">{specsError}</span>
         </div>
       ) : null}
 
       {specsLoading && !specs ? (
-        <div className="bg-surface-container rounded-[24px] px-4 py-12 text-center font-mono text-[12px] text-on-surface-variant">
+        <div className="bg-surface-container rounded-[24px] px-4 py-12 text-center text-[13px] text-on-surface-variant">
           Сбор конфигурации оборудования...
         </div>
       ) : specs ? (
         <section className="grid grid-cols-12 gap-4">
-          <div className="col-span-6 bg-surface-container rounded-[24px] p-5 space-y-2.5">
+          <div className="fo-surface col-span-6 bg-surface-container rounded-[24px] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-[12px] font-medium text-on-surface-variant">
-                <Cpu size={14} strokeWidth={1.75} className="text-primary" />
+              <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-on-surface">
+                <span
+                  aria-hidden="true"
+                  className="w-8 h-8 rounded-[12px] bg-sticker-indigo-bg text-sticker-indigo-fg inline-flex items-center justify-center shrink-0"
+                >
+                  <Cpu size={16} strokeWidth={1.85} />
+                </span>
                 <span>Процессор</span>
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-mono tabular-nums text-[11px]">
+              <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container tabular-nums text-[11px] font-medium">
                 {specs.cpu.physical_cores}C / {specs.cpu.logical_threads}T ·{" "}
                 {specs.cpu.base_clock_mhz} MHz
               </span>
             </div>
-            <div className="font-mono text-[13px] font-medium text-on-surface break-words">
+            <div className="text-[14px] font-semibold text-on-surface break-words">
               {specs.cpu.name}
             </div>
           </div>
 
-          <div className="col-span-6 bg-surface-container rounded-[24px] p-5 space-y-2.5">
+          <div className="fo-surface col-span-6 bg-surface-container rounded-[24px] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-on-surface-variant">
-                Оперативная память
+              <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-on-surface">
+                <span
+                  aria-hidden="true"
+                  className="w-8 h-8 rounded-[12px] bg-sticker-violet-bg text-sticker-violet-fg inline-flex items-center justify-center shrink-0"
+                >
+                  <MemoryStick size={16} strokeWidth={1.85} />
+                </span>
+                <span>Оперативная память</span>
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-mono tabular-nums text-[11px]">
+              <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container tabular-nums text-[11px] font-medium">
                 {specs.ram.total_gb.toFixed(1)} GB {specs.ram.ddr_type} ·{" "}
                 {specs.ram.speed_mts > 0 ? `${specs.ram.speed_mts} MT/s` : "—"}
               </span>
             </div>
-            <div className="font-mono tabular-nums text-[13px] text-on-surface">
+            <div className="tabular-nums text-[14px] font-semibold text-on-surface">
               {specs.ram.channels_label} · Слоты: {specs.ram.slots_used} /{" "}
               {specs.ram.slots_total}
             </div>
           </div>
 
-          <div className="col-span-6 bg-surface-container rounded-[24px] p-5 space-y-3">
-            <div className="text-[12px] font-medium text-on-surface-variant">
-              Видеоадаптеры
+          <div className="fo-surface col-span-6 bg-surface-container rounded-[24px] p-5 space-y-3">
+            <div className="inline-flex items-center gap-2.5 text-[13px] font-medium text-on-surface">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-[12px] bg-sticker-amber-bg text-sticker-amber-fg inline-flex items-center justify-center shrink-0"
+              >
+                <GpuCardIcon />
+              </span>
+              <span>Видеоадаптеры</span>
             </div>
             <div className="space-y-2.5">
               {specs.gpus.map((gpu, idx) => (
@@ -203,14 +247,14 @@ export function SystemView({
                   className="flex items-baseline justify-between gap-3 rounded-[16px] bg-surface-high/60 px-3.5 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="font-mono text-[12px] font-medium text-on-surface truncate">
+                    <div className="text-[13px] font-semibold text-on-surface truncate">
                       {gpu.name}
                     </div>
-                    <div className="font-mono text-[11px] text-on-surface-variant">
+                    <div className="text-[11px] tabular-nums text-on-surface-variant">
                       Driver {gpu.driver_version} · {gpu.vram_source}
                     </div>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono tabular-nums text-[11px] shrink-0">
+                  <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container tabular-nums text-[11px] font-medium shrink-0">
                     {gpu.vram_gb.toFixed(1)} GB VRAM
                   </span>
                 </div>
@@ -218,15 +262,21 @@ export function SystemView({
             </div>
           </div>
 
-          <div className="col-span-6 bg-surface-container rounded-[24px] p-5 space-y-3">
-            <div className="text-[12px] font-medium text-on-surface-variant">
-              Плата, BIOS и дисплей
+          <div className="fo-surface col-span-6 bg-surface-container rounded-[24px] p-5 space-y-3">
+            <div className="inline-flex items-center gap-2.5 text-[13px] font-medium text-on-surface">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-[12px] bg-sticker-cyan-bg text-sticker-cyan-fg inline-flex items-center justify-center shrink-0"
+              >
+                <CircuitBoard size={16} strokeWidth={1.85} />
+              </span>
+              <span>Плата, BIOS и дисплей</span>
             </div>
             <div className="rounded-[16px] bg-surface-high/60 px-3.5 py-2.5 space-y-1">
-              <div className="font-mono text-[12px] font-medium text-on-surface truncate">
+              <div className="text-[13px] font-semibold text-on-surface truncate">
                 {specs.board.manufacturer} {specs.board.product}
               </div>
-              <div className="font-mono text-[11px] text-on-surface-variant">
+              <div className="text-[11px] tabular-nums text-on-surface-variant">
                 BIOS {specs.board.bios_version} ({specs.board.bios_date})
               </div>
             </div>
@@ -234,7 +284,7 @@ export function SystemView({
               {specs.monitors.map((mon, idx) => (
                 <div
                   key={`${mon.name}-${idx}`}
-                  className="flex items-center justify-between gap-2 font-mono tabular-nums text-[12px] px-1"
+                  className="flex items-center justify-between gap-2 tabular-nums text-[12px] px-1"
                 >
                   <span className="inline-flex items-center gap-1.5 text-on-surface-variant truncate">
                     <Monitor
@@ -244,7 +294,7 @@ export function SystemView({
                     />
                     <span className="truncate">{mon.name}</span>
                   </span>
-                  <span className="text-on-surface shrink-0">
+                  <span className="text-on-surface font-medium shrink-0">
                     {mon.width}×{mon.height} @ {mon.refresh_hz} Hz
                   </span>
                 </div>
@@ -252,29 +302,34 @@ export function SystemView({
             </div>
           </div>
 
-          <div className="col-span-12 bg-surface-container rounded-[24px] p-5 space-y-3">
-            <div className="inline-flex items-center gap-2 text-[12px] font-medium text-on-surface-variant">
-              <HardDrive size={14} strokeWidth={1.75} className="text-primary" />
+          <div className="fo-surface col-span-12 bg-surface-container rounded-[24px] p-5 space-y-3">
+            <div className="inline-flex items-center gap-2.5 text-[13px] font-medium text-on-surface">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-[12px] bg-sticker-sage-bg text-sticker-sage-fg inline-flex items-center justify-center shrink-0"
+              >
+                <HardDrive size={16} strokeWidth={1.85} />
+              </span>
               <span>Накопители</span>
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
               {specs.disks.map((disk, idx) => (
                 <div
                   key={`${disk.model}-${idx}`}
                   className="rounded-[16px] bg-surface-high/70 p-3.5 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-[10px]">
+                    <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container text-[10px] font-semibold">
                       {disk.media_type}
                     </span>
-                    <span className="font-mono text-[11px] text-on-surface-variant">
+                    <span className="text-[11px] font-medium text-on-surface-variant">
                       {disk.drive_letters}
                     </span>
                   </div>
-                  <div className="font-mono text-[12px] font-medium text-on-surface truncate">
+                  <div className="text-[13px] font-semibold text-on-surface truncate">
                     {disk.model}
                   </div>
-                  <div className="font-mono tabular-nums text-[11px] text-on-surface-variant">
+                  <div className="tabular-nums text-[11px] text-on-surface-variant">
                     {disk.total_gb.toFixed(0)} GB · свободно{" "}
                     {disk.free_gb.toFixed(1)} GB
                   </div>

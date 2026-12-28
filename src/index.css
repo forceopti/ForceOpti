@@ -27,6 +27,25 @@
   --md-error: #ffb4ab;
   --md-error-container: #5c1d1b;
   --md-on-error-container: #ffdad6;
+
+  --md-chart-danger-fill: rgba(255, 110, 110, 0.07);
+  --md-chart-danger-stroke: rgba(255, 140, 140, 0.35);
+  --md-chart-danger-pill-bg: rgba(255, 110, 110, 0.14);
+  --md-chart-danger-pill-text: #ff9c9c;
+
+  --md-scrollbar-thumb: rgba(157, 164, 184, 0.26);
+  --md-scrollbar-thumb-hover: rgba(157, 164, 184, 0.46);
+
+  --md-sticker-amber-bg: rgba(245, 184, 65, 0.16);
+  --md-sticker-amber-fg: #f7c96b;
+  --md-sticker-indigo-bg: rgba(130, 152, 255, 0.18);
+  --md-sticker-indigo-fg: #bac6ff;
+  --md-sticker-cyan-bg: rgba(92, 206, 224, 0.16);
+  --md-sticker-cyan-fg: #7edae8;
+  --md-sticker-sage-bg: rgba(138, 216, 181, 0.15);
+  --md-sticker-sage-fg: #8ad8b5;
+  --md-sticker-violet-bg: rgba(182, 146, 255, 0.16);
+  --md-sticker-violet-fg: #c9b2ff;
 }
 
 [data-theme="light"] {
@@ -55,10 +74,29 @@
   --md-error: #ba1a1a;
   --md-error-container: #ffdad6;
   --md-on-error-container: #410002;
+
+  --md-chart-danger-fill: rgba(186, 26, 26, 0.07);
+  --md-chart-danger-stroke: rgba(186, 26, 26, 0.38);
+  --md-chart-danger-pill-bg: rgba(186, 26, 26, 0.10);
+  --md-chart-danger-pill-text: #ba1a1a;
+
+  --md-scrollbar-thumb: rgba(85, 92, 112, 0.26);
+  --md-scrollbar-thumb-hover: rgba(85, 92, 112, 0.46);
+
+  --md-sticker-amber-bg: rgba(217, 134, 16, 0.14);
+  --md-sticker-amber-fg: #a66308;
+  --md-sticker-indigo-bg: rgba(63, 82, 163, 0.13);
+  --md-sticker-indigo-fg: #384b99;
+  --md-sticker-cyan-bg: rgba(14, 134, 156, 0.13);
+  --md-sticker-cyan-fg: #0e768a;
+  --md-sticker-sage-bg: rgba(31, 122, 85, 0.12);
+  --md-sticker-sage-fg: #246e50;
+  --md-sticker-violet-bg: rgba(116, 76, 204, 0.13);
+  --md-sticker-violet-fg: #633fb0;
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Manrope Variable", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
   --color-surface: var(--md-surface);
@@ -86,6 +124,17 @@
   --color-error: var(--md-error);
   --color-error-container: var(--md-error-container);
   --color-on-error-container: var(--md-on-error-container);
+
+  --color-sticker-amber-bg: var(--md-sticker-amber-bg);
+  --color-sticker-amber-fg: var(--md-sticker-amber-fg);
+  --color-sticker-indigo-bg: var(--md-sticker-indigo-bg);
+  --color-sticker-indigo-fg: var(--md-sticker-indigo-fg);
+  --color-sticker-cyan-bg: var(--md-sticker-cyan-bg);
+  --color-sticker-cyan-fg: var(--md-sticker-cyan-fg);
+  --color-sticker-sage-bg: var(--md-sticker-sage-bg);
+  --color-sticker-sage-fg: var(--md-sticker-sage-fg);
+  --color-sticker-violet-bg: var(--md-sticker-violet-bg);
+  --color-sticker-violet-fg: var(--md-sticker-violet-fg);
 }
 
 @layer base {
@@ -112,6 +161,106 @@
   }
 }
 
+/* Glass layer (top-level surfaces only; disabled when data-glass="false") */
+[data-theme="dark"][data-glass="true"] {
+  --md-on-surface-variant: #aeb6cc;
+}
+
+[data-theme="light"][data-glass="true"] {
+  --md-on-surface-variant: #444b5e;
+}
+
+[data-theme="dark"][data-glass="true"] .fo-app-shell {
+  background-color: #0a0d15;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(110, 136, 255, 0.24), transparent 46%),
+    radial-gradient(circle at 88% 85%, rgba(68, 170, 210, 0.18), transparent 48%),
+    radial-gradient(circle at 42% 105%, rgba(148, 102, 235, 0.13), transparent 44%);
+}
+
+[data-theme="dark"][data-glass="true"] .fo-surface {
+  background-color: rgba(22, 27, 40, 0.56);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="dark"][data-glass="true"] .fo-surface-accent {
+  background-color: rgba(52, 68, 132, 0.58);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="dark"][data-glass="true"] .fo-surface-bar {
+  background-color: rgba(16, 20, 31, 0.68);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"][data-glass="true"] .fo-app-shell {
+  background-color: #edf1fa;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(122, 146, 255, 0.28), transparent 48%),
+    radial-gradient(circle at 88% 85%, rgba(104, 198, 235, 0.24), transparent 48%),
+    radial-gradient(circle at 45% 102%, rgba(182, 148, 255, 0.2), transparent 44%);
+}
+
+[data-theme="light"][data-glass="true"] .fo-surface {
+  background-color: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 8px 24px rgba(35, 50, 100, 0.07);
+}
+
+[data-theme="light"][data-glass="true"] .fo-surface-accent {
+  background-color: rgba(218, 226, 255, 0.62);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 8px 24px rgba(35, 50, 100, 0.07);
+}
+
+[data-theme="light"][data-glass="true"] .fo-surface-bar {
+  background-color: rgba(244, 246, 252, 0.72);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-color: rgba(255, 255, 255, 0.72);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  [data-theme="dark"][data-glass="true"] .fo-surface {
+    background-color: rgba(22, 27, 40, 0.92);
+  }
+  [data-theme="dark"][data-glass="true"] .fo-surface-accent {
+    background-color: rgba(52, 68, 132, 0.92);
+  }
+  [data-theme="dark"][data-glass="true"] .fo-surface-bar {
+    background-color: rgba(16, 20, 31, 0.95);
+  }
+  [data-theme="light"][data-glass="true"] .fo-surface {
+    background-color: rgba(255, 255, 255, 0.92);
+  }
+  [data-theme="light"][data-glass="true"] .fo-surface-accent {
+    background-color: rgba(218, 226, 255, 0.92);
+  }
+  [data-theme="light"][data-glass="true"] .fo-surface-bar {
+    background-color: rgba(244, 246, 252, 0.95);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -124,7 +273,7 @@
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--md-surface-container-highest) var(--md-surface);
+  scrollbar-color: var(--md-scrollbar-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -133,14 +282,14 @@
 }
 
 *::-webkit-scrollbar-track {
-  background: var(--md-surface);
+  background: transparent;
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: var(--md-surface-container-highest);
+  background-color: var(--md-scrollbar-thumb);
   border-radius: 9999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: var(--md-on-surface-variant);
+  background-color: var(--md-scrollbar-thumb-hover);
 }

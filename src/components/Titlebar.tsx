@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Loader2, Minus, ShieldCheck, Square, X } from "lucide-react";
+import {
+  Copy,
+  Layers,
+  Loader2,
+  Minus,
+  Moon,
+  ShieldCheck,
+  Square,
+  Sun,
+  X,
+} from "lucide-react";
+import forceoptiLogo from "../assets/forceopti-logo.svg";
 import {
   windowClose,
   windowIsMaximized,
@@ -16,7 +27,9 @@ export interface TitlebarProps {
   isAiConfigured: boolean;
   restoreBusy: boolean;
   theme: UiTheme;
+  glass: boolean;
   onChangeTheme: (theme: UiTheme) => void;
+  onToggleGlass: (glass: boolean) => void;
   onCreateRestorePoint: () => void;
   onOpenApiConfig: () => void;
   isPreviewMode: boolean;
@@ -38,7 +51,9 @@ export function Titlebar({
   isAiConfigured,
   restoreBusy,
   theme,
+  glass,
   onChangeTheme,
+  onToggleGlass,
   onCreateRestorePoint,
   onOpenApiConfig,
   isPreviewMode,
@@ -73,11 +88,17 @@ export function Titlebar({
   };
 
   return (
-    <header className="h-14 shrink-0 bg-surface-low px-4 flex items-center select-none overflow-hidden">
+    <header className="fo-surface-bar h-14 shrink-0 bg-surface-low px-3.5 flex items-center select-none overflow-hidden">
       <div
         data-tauri-drag-region
-        className="flex items-center gap-2.5 pr-2 h-full shrink-0"
+        className="flex items-center gap-2 pr-2 h-full shrink-0"
       >
+        <img
+          src={forceoptiLogo}
+          alt=""
+          aria-hidden="true"
+          className="w-6 h-6 shrink-0 pointer-events-none select-none"
+        />
         <span className="text-[15px] font-semibold text-on-surface tracking-[-0.01em] leading-none whitespace-nowrap shrink-0 pointer-events-none">
           ForceOpti
         </span>
@@ -89,12 +110,12 @@ export function Titlebar({
         ) : null}
       </div>
 
-      <div data-tauri-drag-region className="flex-1 min-w-[12px] h-full" />
+      <div data-tauri-drag-region className="flex-1 min-w-[8px] h-full" />
 
       <nav
         role="tablist"
         aria-label="Основные разделы"
-        className="bg-surface-container rounded-full p-1 inline-flex items-center gap-0.5 shrink-0"
+        className="bg-surface-container/80 rounded-full p-1 inline-flex items-center gap-0.5 shrink-0"
       >
         {NAV_TABS.map(({ id, label }) => {
           const isActive = activeTab === id;
@@ -106,7 +127,7 @@ export function Titlebar({
               aria-selected={isActive}
               onClick={() => onSelectTab(id)}
               className={[
-                "h-8 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center transition-colors duration-150",
+                "h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center transition-colors duration-150",
                 isActive
                   ? "bg-primary-container text-on-primary-container"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-high/60",
@@ -118,7 +139,7 @@ export function Titlebar({
         })}
       </nav>
 
-      <div data-tauri-drag-region className="flex-1 min-w-[12px] h-full" />
+      <div data-tauri-drag-region className="flex-1 min-w-[8px] h-full" />
 
       <div className="flex items-center gap-1.5 h-full shrink-0">
         {driftCount > 0 ? (
@@ -126,7 +147,7 @@ export function Titlebar({
             type="button"
             onClick={() => onSelectTab("tweaks")}
             title="Обнаружено расхождение применённых твиков с системой"
-            className="h-7 px-2.5 rounded-full bg-error-container text-on-error-container font-mono tabular-nums text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0"
+            className="h-7 px-2.5 rounded-full bg-error-container text-on-error-container tabular-nums text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0"
           >
             DRIFT: {driftCount}
           </button>
@@ -134,7 +155,7 @@ export function Titlebar({
 
         <span
           className={[
-            "h-7 px-2.5 rounded-full font-mono text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0 pointer-events-none",
+            "h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center whitespace-nowrap shrink-0 pointer-events-none",
             isAdmin
               ? "bg-ok-container text-ok"
               : "bg-error-container text-on-error-container",
@@ -173,35 +194,57 @@ export function Titlebar({
             type="button"
             onClick={() => onChangeTheme("dark")}
             aria-pressed={theme === "dark"}
+            aria-label="Тёмная тема"
+            title="Тёмная тема"
             className={[
-              "h-6 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150",
+              "w-7 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-150",
               theme === "dark"
                 ? "bg-primary-container text-on-primary-container"
                 : "text-on-surface-variant hover:text-on-surface",
             ].join(" ")}
           >
-            Dark
+            <Moon size={13} strokeWidth={1.8} />
           </button>
           <button
             type="button"
             onClick={() => onChangeTheme("light")}
             aria-pressed={theme === "light"}
+            aria-label="Светлая тема"
+            title="Светлая тема"
             className={[
-              "h-6 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150",
+              "w-7 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-150",
               theme === "light"
                 ? "bg-primary-container text-on-primary-container"
                 : "text-on-surface-variant hover:text-on-surface",
             ].join(" ")}
           >
-            Light
+            <Sun size={13} strokeWidth={1.8} />
           </button>
         </div>
 
         <button
           type="button"
+          role="switch"
+          aria-checked={glass}
+          aria-label="Эффект стекла"
+          onClick={() => onToggleGlass(!glass)}
+          title="Эффект стекла (добавляет нагрузку на GPU/DWM)"
+          className={[
+            "w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-150",
+            glass
+              ? "bg-primary-container text-primary"
+              : "bg-surface-high hover:bg-surface-highest text-on-surface-variant hover:text-on-surface",
+          ].join(" ")}
+        >
+          <Layers size={14} strokeWidth={1.8} />
+        </button>
+
+        <button
+          type="button"
           onClick={onCreateRestorePoint}
           disabled={restoreBusy}
-          title="Создать системную точку восстановления"
+          title="Создать точку восстановления Windows"
+          aria-label="Создать точку восстановления Windows"
           className="h-7 px-2.5 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
         >
           {restoreBusy ? (
@@ -217,15 +260,15 @@ export function Titlebar({
               className="text-on-surface-variant shrink-0"
             />
           )}
-          <span>Точка</span>
+          <span>Бэкап</span>
         </button>
 
-        <div className="flex items-center gap-0.5 pl-1 shrink-0">
+        <div className="flex items-center gap-0.5 pl-0.5 shrink-0">
           <button
             type="button"
             onClick={() => void windowMinimize()}
             aria-label="Свернуть окно"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high shrink-0 transition-colors duration-150"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high shrink-0 transition-colors duration-150"
           >
             <Minus size={14} strokeWidth={1.75} />
           </button>
@@ -233,19 +276,19 @@ export function Titlebar({
             type="button"
             onClick={() => void handleToggleMaximize()}
             aria-label={isMaximized ? "Восстановить окно" : "Развернуть окно"}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high shrink-0 transition-colors duration-150"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-high shrink-0 transition-colors duration-150"
           >
             {isMaximized ? (
-              <Copy size={13} strokeWidth={1.75} />
+              <Copy size={12} strokeWidth={1.75} />
             ) : (
-              <Square size={13} strokeWidth={1.75} />
+              <Square size={12} strokeWidth={1.75} />
             )}
           </button>
           <button
             type="button"
             onClick={() => void windowClose()}
             aria-label="Закрыть окно"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container shrink-0 transition-colors duration-150"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container shrink-0 transition-colors duration-150"
           >
             <X size={14} strokeWidth={1.75} />
           </button>

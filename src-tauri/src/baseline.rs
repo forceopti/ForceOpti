@@ -139,11 +139,44 @@ fn ui_prefs_path() -> PathBuf {
     app_data_dir().join("ui_prefs.json")
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct RawUiPrefs {
+    theme: Option<String>,
+    glass: Option<bool>,
+}
+
+pub fn parse_ui_prefs(raw: &str) -> UiPrefs {
+    let Ok(parsed) = serde_json::from_str::<RawUiPrefs>(raw) else {
+        return UiPrefs::default();
+    };
+    let theme_str = parsed
+        .theme
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("dark")
+        .to_ascii_lowercase();
+
+    match theme_str.as_str() {
+        "light" => UiPrefs {
+            theme: crate::models::UiTheme::Light,
+            glass: parsed.glass.unwrap_or(false),
+        },
+        "glass" => UiPrefs {
+            theme: crate::models::UiTheme::Dark,
+            glass: parsed.glass.unwrap_or(true),
+        },
+        _ => UiPrefs {
+            theme: crate::models::UiTheme::Dark,
+            glass: parsed.glass.unwrap_or(false),
+        },
+    }
+}
+
 pub fn load_ui_prefs() -> UiPrefs {
     let Ok(raw) = fs::read_to_string(ui_prefs_path()) else {
         return UiPrefs::default();
     };
-    serde_json::from_str(&raw).unwrap_or_default()
+    parse_ui_prefs(&raw)
 }
 
 pub fn save_ui_prefs(prefs: &UiPrefs) -> Result<(), String> {
@@ -202,5 +235,41 @@ mod tests {
             store.applied_by_app_ids,
             vec!["gaming_disable_gamedvr".to_string()]
         );
+    }
+
+    #[test]
+    fn ui_prefs_migrates_legacy_glass_and_matte_without_error() {
+        use super::parse_ui_prefs;
+        use crate::models::{UiPrefs, UiTheme};
+
+        assert_eq!(
+            parse_ui_prefs(r#"{"theme":"glass"}"#),
+            UiPrefs {
+                theme: UiTheme::Dark,
+                glass: true,
+            }
+        );
+        assert_eq!(
+            parse_ui_prefs(r#"{"theme":"matte"}"#),
+            UiPrefs {
+                theme: UiTheme::Dark,
+                glass: false,
+            }
+        );
+        assert_eq!(
+            parse_ui_prefs(r#"{"theme":"light","glass":true}"#),
+            UiPrefs {
+                theme: UiTheme::Light,
+                glass: true,
+            }
+        );
+        assert_eq!(
+            parse_ui_prefs(r#"{"theme":"dark"}"#),
+            UiPrefs {
+                theme: UiTheme::Dark,
+                glass: false,
+            }
+        );
+        assert_eq!(parse_ui_prefs("not valid json"), UiPrefs::default());
     }
 }

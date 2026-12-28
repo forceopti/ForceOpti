@@ -266,14 +266,17 @@ export function TweaksView({
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-[20px] font-semibold text-on-surface leading-tight">
+            <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-on-surface leading-tight">
               Твики Windows
             </h1>
-            <span className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container font-mono tabular-nums text-[11px] inline-flex items-center">
+            <span
+              title={`Учитываются только переключаемые твики (${toggleTweaks.length} из ${tweaks.length}); разовые действия (${tweaks.length - toggleTweaks.length}) не имеют состояния вкл/выкл`}
+              className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container tabular-nums text-[11px] font-medium inline-flex items-center"
+            >
               {appliedCount} / {toggleTweaks.length} применено
             </span>
             {driftCount > 0 ? (
-              <span className="h-6 px-2.5 rounded-full bg-error-container text-on-error-container font-mono tabular-nums text-[11px] inline-flex items-center">
+              <span className="h-6 px-2.5 rounded-full bg-error-container text-on-error-container tabular-nums text-[11px] font-medium inline-flex items-center">
                 DRIFT: {driftCount}
               </span>
             ) : null}
@@ -285,7 +288,7 @@ export function TweaksView({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {presetProgress ? (
-            <div className="h-9 px-3.5 rounded-full bg-surface-container inline-flex items-center gap-2 font-mono tabular-nums text-[12px] text-on-surface whitespace-nowrap shrink-0">
+            <div className="h-9 px-3.5 rounded-full bg-surface-container inline-flex items-center gap-2 tabular-nums text-[12px] text-on-surface whitespace-nowrap shrink-0">
               <Loader2
                 size={14}
                 strokeWidth={1.75}
@@ -337,9 +340,10 @@ export function TweaksView({
             type="button"
             onClick={onRefreshBaseline}
             disabled={loading || isBatchRunning || busyIds.size > 0}
+            title="Обновить базовый снимок состояния твиков"
             className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface-variant hover:text-on-surface inline-flex items-center whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
           >
-            <span>Обновить базовый снимок</span>
+            <span>Базовый снимок</span>
           </button>
 
           <button
@@ -362,7 +366,7 @@ export function TweaksView({
                 className="text-ok shrink-0"
               />
             )}
-            <span>Verify</span>
+            <span>Проверить</span>
           </button>
 
           <button
@@ -398,7 +402,7 @@ export function TweaksView({
         <div
           role="tablist"
           aria-label="Категории твиков"
-          className="bg-surface-container rounded-full p-1 inline-flex items-center gap-0.5 flex-wrap"
+          className="fo-surface bg-surface-container rounded-full p-1 inline-flex items-center gap-0.5 flex-wrap"
         >
           {FILTER_TABS.map(({ id, label }) => {
             const isSelected = activeCategory === id;
@@ -417,7 +421,7 @@ export function TweaksView({
                 ].join(" ")}
               >
                 <span>{label}</span>
-                <span className="font-mono tabular-nums text-[11px] opacity-75">
+                <span className="tabular-nums text-[11px] opacity-75">
                   {categoryCounts[id]}
                 </span>
               </button>
@@ -442,9 +446,9 @@ export function TweaksView({
         </div>
       </div>
 
-      <section className="bg-surface-container rounded-[24px] divide-y divide-outline-variant/40 overflow-hidden">
+      <section className="fo-surface bg-surface-container rounded-[24px] divide-y divide-outline-variant/40 overflow-hidden">
         {loading && tweaks.length === 0 ? (
-          <div className="px-5 py-10 text-center font-mono text-[12px] text-on-surface-variant">
+          <div className="px-5 py-10 text-center text-[13px] text-on-surface-variant">
             Чтение текущего состояния твиков...
           </div>
         ) : filteredTweaks.length === 0 ? (
@@ -471,12 +475,12 @@ export function TweaksView({
                       <h2 className="text-[14px] font-medium text-on-surface leading-snug">
                         {tweak.title}
                       </h2>
-                      <span className="h-5 px-2 rounded-full bg-surface-high font-mono text-[10px] text-on-surface-variant inline-flex items-center">
+                      <span className="h-5 px-2 rounded-full bg-surface-high text-[10px] font-medium text-on-surface-variant inline-flex items-center">
                         {tweak.category}
                       </span>
                       <span
                         className={[
-                          "h-5 px-2.5 rounded-full font-mono text-[10px] font-medium inline-flex items-center",
+                          "h-5 px-2.5 rounded-full text-[10px] font-semibold inline-flex items-center",
                           isSafe
                             ? "bg-ok-container text-ok"
                             : "bg-warn-container text-warn",
@@ -487,7 +491,7 @@ export function TweaksView({
                       {!isAction ? (
                         <span
                           className={[
-                            "h-5 px-2.5 rounded-full font-mono text-[10px] font-medium inline-flex items-center",
+                            "h-5 px-2.5 rounded-full text-[10px] font-semibold inline-flex items-center",
                             tweak.verify_status === "VERIFIED"
                               ? "bg-ok-container text-ok"
                               : tweak.verify_status === "DRIFT"
@@ -503,7 +507,7 @@ export function TweaksView({
                         </span>
                       ) : null}
                       {tweak.requires_reboot ? (
-                        <span className="h-5 px-2.5 rounded-full bg-surface-high font-mono text-[10px] text-on-surface-variant inline-flex items-center">
+                        <span className="h-5 px-2.5 rounded-full bg-surface-high text-[10px] font-medium text-on-surface-variant inline-flex items-center">
                           REBOOT
                         </span>
                       ) : null}
@@ -525,7 +529,7 @@ export function TweaksView({
                     ) : null}
 
                     {isAction && actionResult ? (
-                      <div className="mt-2 inline-flex items-center gap-1.5 font-mono tabular-nums text-[12px]">
+                      <div className="mt-2 inline-flex items-center gap-1.5 tabular-nums text-[12px]">
                         <span
                           className={
                             actionResult.success
@@ -539,7 +543,7 @@ export function TweaksView({
                     ) : null}
 
                     {!isAction && !tweak.status_checked && tweak.status_error ? (
-                      <p className="font-mono text-[11px] text-error mt-2 break-words">
+                      <p className="text-[11px] text-error mt-2 break-words">
                         Статус не проверен: {tweak.status_error}
                       </p>
                     ) : null}

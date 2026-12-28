@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronUp, X } from "lucide-react";
 import { ApiConfigModal } from "./components/ApiConfigModal";
 import { CleanerView } from "./components/CleanerView";
 import { ConsoleView } from "./components/ConsoleView";
@@ -139,6 +139,7 @@ export default function App() {
     () => new Set()
   );
   const [theme, setTheme] = useState<UiTheme>("dark");
+  const [glass, setGlass] = useState(false);
   const [hardware, setHardware] = useState<HardwareSpecs | null>(null);
   const [hardwareLoading, setHardwareLoading] = useState(false);
   const [hardwareError, setHardwareError] = useState<string | null>(null);
@@ -318,13 +319,15 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    document.documentElement.dataset.glass = String(glass);
+  }, [theme, glass]);
 
   useEffect(() => {
     void getUiPrefs()
       .then((prefs) => {
         if (mountedRef.current) {
           setTheme(prefs.theme === "light" ? "light" : "dark");
+          setGlass(Boolean(prefs.glass));
         }
       })
       .catch(() => {});
@@ -1013,11 +1016,21 @@ export default function App() {
   const handleChangeTheme = useCallback(
     (nextTheme: UiTheme) => {
       setTheme(nextTheme);
-      void saveUiPrefs({ theme: nextTheme }).catch((error) => {
+      void saveUiPrefs({ theme: nextTheme, glass }).catch((error) => {
         showToast(false, toErrorMessage(error));
       });
     },
-    [showToast]
+    [glass, showToast]
+  );
+
+  const handleToggleGlass = useCallback(
+    (nextGlass: boolean) => {
+      setGlass(nextGlass);
+      void saveUiPrefs({ theme, glass: nextGlass }).catch((error) => {
+        showToast(false, toErrorMessage(error));
+      });
+    },
+    [showToast, theme]
   );
 
   const handleRefreshHardware = useCallback(async () => {
@@ -1075,7 +1088,7 @@ export default function App() {
         ).length;
         const summary = `VERIFIED: ${verifiedCount}, DRIFT: ${drift}, PRE-EXISTING: ${preCount}`;
         appendLog(
-          "Аудит твиков (Verify)",
+          "Проверка твиков",
           durationMs,
           {
             success: drift === 0,
@@ -1089,21 +1102,21 @@ export default function App() {
         showToast(
           drift === 0,
           drift > 0
-            ? `Verify: обнаружен дрейф (${drift})`
-            : `Verify: проверено (${verifiedCount} активно)`
+            ? `Проверка: обнаружен дрейф (${drift})`
+            : `Проверка: подтверждено (${verifiedCount} активно)`
         );
       }
     } catch (error) {
       const durationMs = performance.now() - start;
       const msg = toErrorMessage(error);
       if (mountedRef.current) {
-        appendLog("Аудит твиков (Verify)", durationMs, {
+        appendLog("Проверка твиков", durationMs, {
           success: false,
           stdout: "",
           stderr: msg,
           executed_cmd: "verify_tweaks",
         });
-        showToast(false, "Не удалось выполнить Verify");
+        showToast(false, "Не удалось выполнить проверку");
       }
     } finally {
       if (mountedRef.current) {
@@ -1242,7 +1255,11 @@ export default function App() {
   const lastLog = logs.length > 0 ? logs[0] : null;
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-surface text-on-surface flex flex-col">
+    <div
+      data-theme={theme}
+      data-glass={String(glass)}
+      className="fo-app-shell h-screen w-screen overflow-hidden bg-surface text-on-surface flex flex-col"
+    >
       <Titlebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -1251,7 +1268,9 @@ export default function App() {
         isAiConfigured={isAiConfigured}
         restoreBusy={restoreBusy}
         theme={theme}
+        glass={glass}
         onChangeTheme={handleChangeTheme}
+        onToggleGlass={handleToggleGlass}
         onCreateRestorePoint={() => void handleCreateRestorePoint()}
         onOpenApiConfig={() => setApiModalOpen(true)}
         isPreviewMode={previewMode}
@@ -1357,7 +1376,7 @@ export default function App() {
             aria-live="polite"
             className={[
               "absolute right-4 z-20 max-w-[400px] rounded-full bg-surface-highest px-4 py-2 flex items-center gap-2.5 transition-opacity duration-150",
-              drawerOpen ? "bottom-[268px]" : "bottom-12",
+              drawerOpen ? "bottom-[232px]" : "bottom-12",
             ].join(" ")}
           >
             <button
@@ -1396,76 +1415,69 @@ export default function App() {
             onClear={handleClearLogs}
             onCloseDrawer={() => setDrawerOpen(false)}
           />
-        ) : null}
-
-        <button
-          type="button"
-          onClick={handleToggleDrawer}
-          aria-expanded={drawerOpen}
-          className="h-9 shrink-0 bg-surface-low hover:bg-surface-container px-5 flex items-center justify-between gap-3 text-left transition-colors duration-150"
-        >
-          <span className="flex items-center gap-2.5 min-w-0">
-            {unreadError ? (
-              <span
-                aria-hidden="true"
-                className="w-2 h-2 rounded-full bg-error shrink-0"
-              />
-            ) : null}
-            <span className="text-[12px] font-semibold text-on-surface shrink-0">
-              Live Log
-            </span>
-            {lastLog ? (
-              <>
+        ) : (
+          <button
+            type="button"
+            onClick={handleToggleDrawer}
+            aria-expanded={drawerOpen}
+            className="fo-surface-bar h-9 shrink-0 bg-surface-low hover:bg-surface-container px-5 flex items-center justify-between gap-3 text-left transition-colors duration-150"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              {unreadError ? (
                 <span
-                  className={[
-                    "px-2 py-0.5 rounded-full font-mono text-[10px] font-medium shrink-0",
-                    (lastLog.level ??
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-error shrink-0"
+                />
+              ) : null}
+              <span className="text-[12px] font-semibold text-on-surface shrink-0">
+                Live Log
+              </span>
+              {lastLog ? (
+                <>
+                  <span
+                    className={[
+                      "px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0",
+                      (lastLog.level ??
+                        (lastLog.result.success ? "ok" : "err")) === "ok"
+                        ? "bg-ok-container text-ok"
+                        : (lastLog.level ??
+                              (lastLog.result.success ? "ok" : "err")) ===
+                            "warn"
+                          ? "bg-warn-container text-warn"
+                          : "bg-error-container text-on-error-container",
+                    ].join(" ")}
+                  >
+                    {(lastLog.level ??
                       (lastLog.result.success ? "ok" : "err")) === "ok"
-                      ? "bg-ok-container text-ok"
+                      ? "OK"
                       : (lastLog.level ??
                             (lastLog.result.success ? "ok" : "err")) === "warn"
-                        ? "bg-warn-container text-warn"
-                        : "bg-error-container text-on-error-container",
-                  ].join(" ")}
-                >
-                  {(lastLog.level ??
-                    (lastLog.result.success ? "ok" : "err")) === "ok"
-                    ? "OK"
-                    : (lastLog.level ??
-                          (lastLog.result.success ? "ok" : "err")) === "warn"
-                      ? "WARN"
-                      : "ERR"}
+                        ? "WARN"
+                        : "ERR"}
+                  </span>
+                  <span className="text-[12px] text-on-surface-variant truncate">
+                    {lastLog.action}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[12px] text-on-surface-variant">
+                  Ожидание команд
                 </span>
-                <span className="text-[12px] text-on-surface-variant truncate">
-                  {lastLog.action}
-                </span>
-              </>
-            ) : (
-              <span className="text-[12px] text-on-surface-variant">
-                Ожидание команд
-              </span>
-            )}
-          </span>
-
-          <span className="flex items-center gap-2 shrink-0">
-            <span className="px-2 py-0.5 rounded-full bg-surface-high font-mono tabular-nums text-[11px] text-on-surface-variant">
-              {logs.length}
+              )}
             </span>
-            {drawerOpen ? (
-              <ChevronDown
-                size={14}
-                strokeWidth={1.75}
-                className="text-on-surface-variant"
-              />
-            ) : (
+
+            <span className="flex items-center gap-2 shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-surface-high tabular-nums text-[11px] text-on-surface-variant">
+                {logs.length}
+              </span>
               <ChevronUp
                 size={14}
                 strokeWidth={1.75}
                 className="text-on-surface-variant"
               />
-            )}
-          </span>
-        </button>
+            </span>
+          </button>
+        )}
       </div>
 
       <ApiConfigModal

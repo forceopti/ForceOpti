@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Cpu, Loader2, Settings2 } from "lucide-react";
+import { Cpu, Loader2 } from "lucide-react";
 import type {
   AiConfig,
   AiProviderPreset,
@@ -25,6 +25,17 @@ export interface CleanerViewProps {
   onAnalyze: () => void;
   onKillSelected: () => Promise<KillProcessesResult | null>;
 }
+
+function formatModelName(raw: string): string {
+  return raw.trim().replace(/^models\//i, "");
+}
+
+const WHITELIST_CATEGORIES = [
+  "Ядро Windows",
+  "Аудио и DWM",
+  "Античиты",
+  "ForceOpti",
+];
 
 function formatMemoryMb(memoryMb: number): string {
   if (memoryMb >= 1024) {
@@ -69,6 +80,10 @@ export function CleanerView({
 
   const isKeyMissing =
     activePreset.requires_key && aiConfig.api_key.trim().length === 0;
+  const displayModel =
+    formatModelName(aiConfig.model) ||
+    formatModelName(activePreset.default_model) ||
+    "Модель не выбрана";
 
   const handleModeSwitch = (nextMode: CleanerMode) => {
     onChangeMode(nextMode);
@@ -105,15 +120,11 @@ export function CleanerView({
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-[20px] font-semibold text-on-surface leading-tight">
+            <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-on-surface leading-tight">
               AI Process Cleaner
             </h1>
             {mode === "ai" ? (
-              <button
-                type="button"
-                onClick={onOpenApiConfig}
-                className="h-6 px-3 rounded-full bg-surface-high hover:bg-surface-highest font-mono text-[11px] text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
-              >
+              <span className="h-6 px-3 rounded-full bg-surface-high text-[11px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <span
                   aria-hidden="true"
                   className={[
@@ -122,21 +133,18 @@ export function CleanerView({
                   ].join(" ")}
                 />
                 <span>
-                  {activePreset.short_name} ·{" "}
-                  {aiConfig.model.trim() ||
-                    activePreset.default_model ||
-                    "Модель не выбрана"}
+                  {activePreset.short_name} · {displayModel}
                 </span>
-              </button>
+              </span>
             ) : null}
             {analysis ? (
-              <span className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container font-mono tabular-nums text-[11px] inline-flex items-center">
+              <span className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container tabular-nums text-[11px] font-medium inline-flex items-center">
                 {analysis.recommendations.length} рекомендаций
               </span>
             ) : null}
           </div>
           <p className="text-[13px] text-on-surface-variant">
-            Безопасная выгрузка фоновых процессов с защитой системного WhiteList
+            Безопасная выгрузка фоновых процессов с защитой системного whitelist
           </p>
         </div>
 
@@ -180,19 +188,6 @@ export function CleanerView({
 
           <button
             type="button"
-            onClick={onOpenApiConfig}
-            className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
-          >
-            <Settings2
-              size={14}
-              strokeWidth={1.75}
-              className="text-on-surface-variant"
-            />
-            <span>API</span>
-          </button>
-
-          <button
-            type="button"
             onClick={onAnalyze}
             disabled={analyzing || killing}
             className="h-9 px-4 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity duration-150 disabled:opacity-50"
@@ -233,30 +228,42 @@ export function CleanerView({
 
       {analysisError ? (
         <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-3 flex items-start gap-2 text-[12px]">
-          <span className="font-mono break-words">{analysisError}</span>
+          <span className="break-words">{analysisError}</span>
         </div>
       ) : null}
 
       {analysis ? (
         <div className="flex items-center justify-between gap-3 text-[12px] text-on-surface-variant px-1">
-          <span className="font-mono">{analysis.summary_note}</span>
-          <span className="font-mono text-[11px]">
-            Системный WhiteList активен
-          </span>
+          <span>{analysis.summary_note}</span>
+          <span className="text-[11px]">Системный whitelist активен</span>
         </div>
       ) : null}
 
-      <section className="bg-surface-container rounded-[24px] overflow-hidden">
+      <section className="fo-surface bg-surface-container rounded-[24px] overflow-hidden">
         {!analysis ? (
-          <div className="px-5 py-12 text-center space-y-2">
-            <p className="text-[13px] text-on-surface">
-              Нажмите «Проанализировать процессы», чтобы найти фоновые приложения
-              и апдейтеры, которые можно безопасно выгрузить
-            </p>
-            <p className="font-mono text-[11px] text-on-surface-variant">
-              Критичные процессы Windows, античиты (Vanguard, EAC, BattlEye,
-              FACEIT) и ForceOpti защищены жёстким WhiteList
-            </p>
+          <div className="px-6 py-14 flex flex-col items-center justify-center gap-4 text-center">
+            <div className="space-y-1.5 max-w-[560px]">
+              <p className="text-[14px] font-medium text-on-surface">
+                Готов к сканированию фоновых процессов
+              </p>
+              <p className="text-[12px] text-on-surface-variant leading-relaxed">
+                Запустите анализ, чтобы выделить апдейтеры и фоновые программы,
+                которые можно безопасно выгрузить из памяти
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <span className="text-[11px] text-on-surface-variant mr-1">
+                Защита whitelist:
+              </span>
+              {WHITELIST_CATEGORIES.map((label) => (
+                <span
+                  key={label}
+                  className="h-6 px-3 rounded-full bg-surface-high text-[11px] text-on-surface-variant inline-flex items-center"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
           </div>
         ) : recommendations.length === 0 ? (
           <div className="px-5 py-12 text-center text-[13px] text-on-surface-variant">
@@ -313,13 +320,13 @@ export function CleanerView({
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-3 py-3.5 font-mono tabular-nums text-[12px] text-on-surface text-right whitespace-nowrap">
+                      <td className="px-3 py-3.5 tabular-nums text-[12px] text-on-surface text-right whitespace-nowrap">
                         {formatMemoryMb(item.memory_mb)}
                       </td>
                       <td className="px-3 py-3.5 whitespace-nowrap">
                         <span
                           className={[
-                            "h-6 px-2.5 rounded-full font-mono text-[10px] font-medium inline-flex items-center",
+                            "h-6 px-2.5 rounded-full text-[10px] font-semibold inline-flex items-center",
                             isSafeKill
                               ? "bg-ok-container text-ok"
                               : "bg-warn-container text-warn",
@@ -341,8 +348,8 @@ export function CleanerView({
       </section>
 
       {recommendations.length > 0 ? (
-        <footer className="bg-surface-container rounded-[24px] px-5 py-3.5 flex items-center justify-between gap-4">
-          <div className="font-mono tabular-nums text-[12px] text-on-surface">
+        <footer className="fo-surface bg-surface-container rounded-[24px] px-5 py-3.5 flex items-center justify-between gap-4">
+          <div className="tabular-nums text-[12px] text-on-surface">
             Выбрано:{" "}
             <span className="text-primary font-semibold">
               {selectedStats.count}

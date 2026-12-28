@@ -8,6 +8,10 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import {
+  filterProviderModels,
+  normalizeModelId,
+} from "../lib/modelFilter";
 import type {
   AiConfig,
   AiConnectionTestResult,
@@ -63,6 +67,7 @@ export function ApiConfigModal({
   );
   const [showKey, setShowKey] = useState(false);
   const [onlyFree, setOnlyFree] = useState(true);
+  const [showAllModels, setShowAllModels] = useState(false);
   const [fetchedModelsByProvider, setFetchedModelsByProvider] = useState<
     Record<string, string[]>
   >({});
@@ -81,9 +86,10 @@ export function ApiConfigModal({
     setProviderId(aiConfig.provider_id || "gemini");
     setBaseUrl(aiConfig.base_url);
     setApiKey(aiConfig.api_key);
-    setModel(aiConfig.model);
+    setModel(normalizeModelId(aiConfig.model));
     setProviderKeys(aiConfig.provider_keys || {});
     setProviderModels(aiConfig.provider_models || {});
+    setShowAllModels(false);
     setTestResult(null);
     setFetchModelsError(null);
     setConfigSaved(false);
@@ -117,32 +123,42 @@ export function ApiConfigModal({
     [providerId, providers]
   );
 
-  const availableModels = useMemo(() => {
-    const combined = [
+  const rawCombinedModels = useMemo(
+    () => [
       ...(fetchedModelsByProvider[providerId] ?? []),
       ...activePreset.preset_models,
-    ];
-    const seen = new Set<string>();
-    const unique: string[] = [];
-    for (const m of combined) {
-      const trimmed = m.trim();
-      if (trimmed && !seen.has(trimmed)) {
-        seen.add(trimmed);
-        unique.push(trimmed);
-      }
-    }
-    return unique;
-  }, [activePreset.preset_models, fetchedModelsByProvider, providerId]);
+    ],
+    [activePreset.preset_models, fetchedModelsByProvider, providerId]
+  );
+
+  const filterResult = useMemo(
+    () =>
+      filterProviderModels({
+        providerId,
+        rawModels: rawCombinedModels,
+        showAll: showAllModels,
+        currentModel: model,
+      }),
+    [model, providerId, rawCombinedModels, showAllModels]
+  );
+
+  const selectableModels = useMemo(
+    () =>
+      filterResult.hiddenCurrentModel
+        ? [filterResult.hiddenCurrentModel, ...filterResult.models]
+        : filterResult.models,
+    [filterResult.hiddenCurrentModel, filterResult.models]
+  );
 
   useEffect(() => {
-    if (availableModels.length === 0) {
+    if (selectableModels.length === 0) {
       setManualModelMode(true);
-    } else if (model && !availableModels.includes(model)) {
+    } else if (model && !selectableModels.includes(model)) {
       setManualModelMode(true);
     } else {
       setManualModelMode(false);
     }
-  }, [availableModels, model, providerId]);
+  }, [model, providerId, selectableModels]);
 
   if (!open) return null;
 
@@ -187,7 +203,8 @@ export function ApiConfigModal({
     setProviderId(preset.id);
     setBaseUrl(preset.base_url);
     setApiKey(targetKey);
-    setModel(targetModel);
+    setModel(normalizeModelId(targetModel));
+    setShowAllModels(false);
     setTestResult(null);
     setFetchModelsError(null);
   };
@@ -233,9 +250,17 @@ export function ApiConfigModal({
         ...prev,
         [providerId]: models,
       }));
-      if (models.length > 0 && !models.includes(model)) {
-        setModel(models[0]);
-        setManualModelMode(false);
+      if (!model.trim()) {
+        const preview = filterProviderModels({
+          providerId,
+          rawModels: models,
+          showAll: showAllModels,
+          currentModel: "",
+        });
+        if (preview.models.length > 0) {
+          setModel(preview.models[0]);
+          setManualModelMode(false);
+        }
       }
     } catch (error) {
       setFetchModelsError(
@@ -256,13 +281,13 @@ export function ApiConfigModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[740px] bg-surface-container rounded-[28px] overflow-hidden"
+        className="fo-surface w-full max-w-[740px] bg-surface-container rounded-[28px] overflow-hidden"
       >
         <div className="px-6 pt-5 pb-3 flex items-center justify-between gap-3">
           <div>
             <h2
               id="api-modal-title"
-              className="text-[18px] font-semibold text-on-surface"
+              className="text-[18px] font-semibold tracking-[-0.015em] text-on-surface"
             >
               Настройки AI-провайдера
             </h2>
@@ -303,7 +328,7 @@ export function ApiConfigModal({
                   </span>
                   <span
                     className={[
-                      "font-mono text-[11px]",
+                      "text-[11px] font-medium",
                       isSelected
                         ? "text-on-primary-container/80"
                         : "text-on-surface-variant",
@@ -408,7 +433,7 @@ export function ApiConfigModal({
               </div>
 
               <div className="space-y-2">
-                {availableModels.length > 0 ? (
+                {selectableModels.length > 0 ? (
                   <select
                     id="modal-ai-model-select"
                     value={manualModelMode ? CUSTOM_MODEL_OPTION : model}
@@ -424,7 +449,12 @@ export function ApiConfigModal({
                     }}
                     className="h-10 w-full rounded-[14px] bg-surface-high px-3.5 font-mono text-[12px] text-on-surface focus:outline-none"
                   >
-                    {availableModels.map((item) => (
+                    {filterResult.hiddenCurrentModel ? (
+                      <option value={filterResult.hiddenCurrentModel}>
+                        {filterResult.hiddenCurrentModel} (скрыта фильтром)
+                      </option>
+                    ) : null}
+                    {filterResult.models.map((item) => (
                       <option key={item} value={item}>
                         {item}
                       </option>
@@ -435,10 +465,10 @@ export function ApiConfigModal({
                   </select>
                 ) : null}
 
-                {manualModelMode || availableModels.length === 0 ? (
+                {manualModelMode || selectableModels.length === 0 ? (
                   <input
                     id={
-                      availableModels.length === 0
+                      selectableModels.length === 0
                         ? "modal-ai-model-select"
                         : "modal-ai-model-manual"
                     }
@@ -452,10 +482,42 @@ export function ApiConfigModal({
                     className="h-10 w-full rounded-[14px] bg-surface-high px-3.5 font-mono text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
                   />
                 ) : null}
+
+                {filterResult.allModels.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-on-surface-variant cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showAllModels}
+                        onChange={(e) => setShowAllModels(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-primary rounded"
+                      />
+                      <span>
+                        Показать все
+                        {!showAllModels && filterResult.hiddenCount > 0
+                          ? ` (+${filterResult.hiddenCount})`
+                          : ""}
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+
+                {filterResult.hiddenCurrentModel ? (
+                  <p className="text-[11px] text-warn px-1">
+                    Текущая модель скрыта фильтром — выберите рекомендуемую из
+                    списка
+                  </p>
+                ) : null}
+
+                {filterResult.fellBackToAll ? (
+                  <p className="text-[11px] text-on-surface-variant px-1">
+                    Фильтр не нашёл текстовых моделей — показан полный список
+                  </p>
+                ) : null}
               </div>
 
               {fetchModelsError ? (
-                <p className="font-mono text-[11px] text-error break-words px-1">
+                <p className="text-[11px] text-error break-words px-1">
                   {fetchModelsError}
                 </p>
               ) : null}
@@ -493,7 +555,7 @@ export function ApiConfigModal({
               {testResult ? (
                 <span
                   className={[
-                    "inline-flex items-center gap-2 px-3 py-1 rounded-full font-mono text-[12px]",
+                    "inline-flex items-center gap-2 px-3 py-1 rounded-full tabular-nums text-[12px] font-medium",
                     testResult.ok
                       ? "bg-ok-container text-ok"
                       : "bg-error-container text-on-error-container",
@@ -508,7 +570,7 @@ export function ApiConfigModal({
 
             <div className="flex items-center gap-2 shrink-0">
               {configSaved ? (
-                <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-ok mr-1">
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok mr-1">
                   <Check size={14} strokeWidth={1.75} />
                   Сохранено
                 </span>

@@ -223,4 +223,5 @@ export type UiTheme = "dark" | "light";
 
 export interface UiPrefs {
   theme: UiTheme;
+  glass: boolean;
 }

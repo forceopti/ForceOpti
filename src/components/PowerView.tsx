@@ -1,5 +1,13 @@
 import { useMemo, useState } from "react";
-import { Loader2, RotateCcw, Settings2, Sparkles, Zap } from "lucide-react";
+import {
+  Gamepad2,
+  Loader2,
+  RotateCcw,
+  SlidersHorizontal,
+  Snail,
+  Snowflake,
+  Zap,
+} from "lucide-react";
 import type {
   AiConfig,
   AiPowerPlanProposal,
@@ -24,28 +32,48 @@ export interface PowerViewProps {
   onOpenApiConfig: () => void;
 }
 
-const GOALS: { id: PowerPlanGoal; label: string; hint: string }[] = [
+interface GoalMeta {
+  id: PowerPlanGoal;
+  label: string;
+  hint: string;
+  stickerClass: string;
+  renderIcon: () => React.ReactNode;
+}
+
+const GOALS: GoalMeta[] = [
   {
     id: "esports",
     label: "Esports / Low Latency",
     hint: "Минимальные задержки CPU, USB и PCIe без энергосбережения",
+    stickerClass: "bg-sticker-amber-bg text-sticker-amber-fg",
+    renderIcon: () => <Zap size={18} strokeWidth={1.9} />,
   },
   {
     id: "balanced_gaming",
     label: "Balanced Gaming",
     hint: "Высокая производительность в играх без лишнего нагрева в простое",
+    stickerClass: "bg-sticker-indigo-bg text-sticker-indigo-fg",
+    renderIcon: () => <Gamepad2 size={18} strokeWidth={1.9} />,
   },
   {
     id: "quiet_cool",
     label: "Quiet / Cool",
     hint: "Снижение шума кулеров и температур под нагрузкой",
+    stickerClass: "bg-sticker-cyan-bg text-sticker-cyan-fg",
+    renderIcon: () => <Snowflake size={18} strokeWidth={1.9} />,
   },
   {
     id: "battery_saver",
     label: "Battery Saver",
     hint: "Максимальная автономность при работе от аккумулятора",
+    stickerClass: "bg-sticker-sage-bg text-sticker-sage-fg",
+    renderIcon: () => <Snail size={18} strokeWidth={1.9} />,
   },
 ];
+
+function formatModelName(raw: string): string {
+  return raw.trim().replace(/^models\//i, "");
+}
 
 export function PowerView({
   specs,
@@ -83,20 +111,21 @@ export function PowerView({
 
   const isKeyMissing =
     activePreset.requires_key && aiConfig.api_key.trim().length === 0;
+  const displayModel =
+    formatModelName(aiConfig.model) ||
+    formatModelName(activePreset.default_model) ||
+    "Модель не выбрана";
+  const isDesktop = specs?.device_type === "Desktop";
 
   return (
     <div className="p-5 space-y-4 max-w-[1440px] mx-auto">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-[20px] font-semibold text-on-surface leading-tight">
+            <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-on-surface leading-tight">
               AI Power Plan
             </h1>
-            <button
-              type="button"
-              onClick={onOpenApiConfig}
-              className="h-6 px-3 rounded-full bg-surface-high hover:bg-surface-highest font-mono text-[11px] text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
-            >
+            <span className="h-6 px-3 rounded-full bg-surface-high text-[11px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <span
                 aria-hidden="true"
                 className={[
@@ -105,12 +134,9 @@ export function PowerView({
                 ].join(" ")}
               />
               <span>
-                {activePreset.short_name} ·{" "}
-                {aiConfig.model.trim() ||
-                  activePreset.default_model ||
-                  "Модель не выбрана"}
+                {activePreset.short_name} · {displayModel}
               </span>
-            </button>
+            </span>
           </div>
           <p className="text-[13px] text-on-surface-variant">
             ИИ подбирает безопасные параметры powercfg (в рамках строгого
@@ -118,62 +144,55 @@ export function PowerView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {powerPlanState ? (
-            <>
-              <span className="h-9 px-3.5 rounded-full bg-ok-container text-ok font-mono text-[11px] inline-flex items-center whitespace-nowrap shrink-0">
-                {powerPlanState.plan_name}
-              </span>
-              <button
-                type="button"
-                disabled={powerPlanBusy}
-                onClick={onRevertPowerPlan}
-                className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
-              >
-                <RotateCcw
-                  size={13}
-                  strokeWidth={1.75}
-                  className="text-on-surface-variant"
-                />
-                <span>Откатить схему</span>
-              </button>
-            </>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={onOpenApiConfig}
-            className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
-          >
-            <Settings2
-              size={14}
-              strokeWidth={1.75}
-              className="text-on-surface-variant"
-            />
-            <span>API</span>
-          </button>
-        </div>
+        {powerPlanState ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="h-9 px-3.5 rounded-full bg-ok-container text-ok text-[12px] font-medium inline-flex items-center whitespace-nowrap shrink-0">
+              {powerPlanState.plan_name}
+            </span>
+            <button
+              type="button"
+              disabled={powerPlanBusy}
+              onClick={onRevertPowerPlan}
+              className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+            >
+              <RotateCcw
+                size={13}
+                strokeWidth={1.75}
+                className="text-on-surface-variant"
+              />
+              <span>Откатить схему</span>
+            </button>
+          </div>
+        ) : null}
       </header>
 
       {specs ? (
-        <div className="bg-surface-container rounded-[20px] px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[11px] text-on-surface-variant">
+        <div className="fo-surface bg-surface-container rounded-[20px] px-4 py-3 flex flex-wrap items-center gap-2.5 text-[12px] text-on-surface-variant">
           <span>
-            Profile:{" "}
+            Профиль:{" "}
             <span className="text-on-surface font-medium">
               {specs.device_type}
             </span>
+          </span>
+          <span aria-hidden="true" className="opacity-50">
+            ·
           </span>
           <span className="truncate">
             CPU:{" "}
             <span className="text-on-surface font-medium">{specs.cpu.name}</span>
           </span>
           {specs.gpus[0] ? (
-            <span className="truncate">
-              GPU:{" "}
-              <span className="text-on-surface font-medium">
-                {specs.gpus[0].name}
+            <>
+              <span aria-hidden="true" className="opacity-50">
+                ·
               </span>
-            </span>
+              <span className="truncate">
+                GPU:{" "}
+                <span className="text-on-surface font-medium">
+                  {specs.gpus[0].name}
+                </span>
+              </span>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -193,7 +212,7 @@ export function PowerView({
         </div>
       ) : null}
 
-      <section className="bg-surface-container rounded-[24px] p-5 space-y-4">
+      <section className="fo-surface bg-surface-container rounded-[24px] p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Zap size={15} strokeWidth={1.75} className="text-primary" />
           <h2 className="text-[14px] font-semibold text-on-surface">
@@ -204,6 +223,7 @@ export function PowerView({
         <div className="grid grid-cols-4 gap-3">
           {GOALS.map((g) => {
             const active = goal === g.id;
+            const isLaptopHint = isDesktop && g.id === "battery_saver";
             return (
               <button
                 key={g.id}
@@ -211,23 +231,45 @@ export function PowerView({
                 onClick={() => setGoal(g.id)}
                 disabled={powerPlanBusy}
                 className={[
-                  "rounded-[20px] p-3.5 text-left flex flex-col gap-1.5 transition-colors duration-150",
+                  "rounded-[20px] p-4 text-left flex flex-col gap-3 transition-[background-color,color,opacity] duration-150",
                   active
                     ? "bg-primary-container text-on-primary-container"
                     : "bg-surface-high/70 hover:bg-surface-high text-on-surface",
+                  isLaptopHint && !active ? "opacity-65 hover:opacity-95" : "",
                 ].join(" ")}
               >
-                <span className="text-[13px] font-semibold">{g.label}</span>
-                <span
-                  className={[
-                    "text-[11px] leading-snug",
-                    active
-                      ? "text-on-primary-container/85"
-                      : "text-on-surface-variant",
-                  ].join(" ")}
-                >
-                  {g.hint}
-                </span>
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <span
+                    className={[
+                      "w-9 h-9 rounded-2xl inline-flex items-center justify-center shrink-0",
+                      g.stickerClass,
+                    ].join(" ")}
+                    aria-hidden="true"
+                  >
+                    {g.renderIcon()}
+                  </span>
+                  {isLaptopHint ? (
+                    <span className="px-2 py-0.5 rounded-full bg-surface-container text-[10px] font-medium text-on-surface-variant shrink-0">
+                      для ноутбуков
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[13px] font-semibold leading-snug">
+                    {g.label}
+                  </div>
+                  <p
+                    className={[
+                      "text-[11px] leading-snug",
+                      active
+                        ? "text-on-primary-container/85"
+                        : "text-on-surface-variant",
+                    ].join(" ")}
+                  >
+                    {g.hint}
+                  </p>
+                </div>
               </button>
             );
           })}
@@ -256,7 +298,7 @@ export function PowerView({
               </>
             ) : (
               <>
-                <Sparkles size={14} strokeWidth={1.75} />
+                <SlidersHorizontal size={14} strokeWidth={1.75} />
                 <span>Сгенерировать схему (AI)</span>
               </>
             )}
@@ -265,7 +307,7 @@ export function PowerView({
 
         {powerPlanError ? (
           <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <span className="font-mono break-words min-w-0 flex-1">
+            <span className="break-words min-w-0 flex-1">
               {powerPlanError}
             </span>
             <button
@@ -294,7 +336,7 @@ export function PowerView({
                         <span className="text-[14px] font-semibold text-on-surface">
                           {powerPlanProposal.plan_name}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-mono text-[11px] tabular-nums">
+                        <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-medium tabular-nums">
                           Изменений: {changedCount} из {totalCount}
                         </span>
                       </div>
@@ -348,7 +390,7 @@ export function PowerView({
                               <td className="px-5 py-3 text-on-surface font-medium">
                                 {ch.title_ru}
                               </td>
-                              <td className="px-3 py-3 font-mono tabular-nums whitespace-nowrap">
+                              <td className="px-3 py-3 tabular-nums whitespace-nowrap">
                                 {isUnchanged ? (
                                   <>
                                     <span className="text-on-surface-variant">
@@ -366,7 +408,7 @@ export function PowerView({
                                     <span className="mx-2 text-on-surface-variant">
                                       →
                                     </span>
-                                    <span className="text-primary font-medium">
+                                    <span className="text-primary font-semibold">
                                       {ch.proposed_display}
                                     </span>
                                   </>

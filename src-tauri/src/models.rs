@@ -288,8 +288,10 @@ pub enum UiTheme {
     Light,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct UiPrefs {
     #[serde(default)]
     pub theme: UiTheme,
+    #[serde(default)]
+    pub glass: bool,
 }

@@ -122,18 +122,18 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
   const isCpuPeak = latest ? clampPercent(latest.cpu) > 80 : false;
 
   return (
-    <section className="bg-surface-container rounded-[24px] p-5 flex flex-col flex-1 min-h-0 min-w-0">
+    <section className="fo-surface bg-surface-container rounded-[24px] p-5 flex flex-col flex-1 min-h-0 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
         <div>
           <h2 className="text-[14px] font-semibold text-on-surface leading-tight">
             Телеметрия нагрузки
           </h2>
-          <p className="font-mono tabular-nums text-[11px] text-on-surface-variant mt-0.5">
+          <p className="tabular-nums text-[11px] text-on-surface-variant mt-0.5">
             Окно 90 сек · шаг 1.5 сек
           </p>
         </div>
 
-        <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
+        <div className="flex items-center gap-2 tabular-nums text-[11px]">
           <div className="h-7 px-3 rounded-full bg-surface-high inline-flex items-center gap-2">
             <span
               aria-hidden="true"
@@ -156,10 +156,17 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
             </span>
           </div>
 
-          <div className="h-7 px-2.5 rounded-full bg-error-container/70 text-error inline-flex items-center gap-1.5">
+          <div
+            className="h-7 px-2.5 rounded-full inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: "var(--md-chart-danger-pill-bg)",
+              color: "var(--md-chart-danger-pill-text)",
+            }}
+          >
             <span
               aria-hidden="true"
-              className="w-1.5 h-1.5 rounded-full bg-error inline-block"
+              className="w-1.5 h-1.5 rounded-full inline-block"
+              style={{ backgroundColor: "var(--md-chart-danger-pill-text)" }}
             />
             <span>&gt;80%</span>
           </div>
@@ -188,8 +195,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
             width={plotW}
             height={Math.max(0, y80 - y100)}
             rx={4}
-            fill="var(--md-error)"
-            fillOpacity={0.07}
+            fill="var(--md-chart-danger-fill)"
           />
 
           {Y_TICKS.map((tick) => {
@@ -210,7 +216,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
                   y={y + 3}
                   fill="var(--md-on-surface-variant)"
                   fontSize="10"
-                  fontFamily="JetBrains Mono, Consolas, ui-monospace, monospace"
+                  fontFamily="var(--font-sans)"
                 >
                   {tick}%
                 </text>
@@ -223,8 +229,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
             y1={Math.round(y80) + 0.5}
             x2={PAD_LEFT + plotW}
             y2={Math.round(y80) + 0.5}
-            stroke="var(--md-error)"
-            strokeOpacity={0.5}
+            stroke="var(--md-chart-danger-stroke)"
             strokeWidth={1}
             strokeDasharray="4 4"
           />
@@ -241,7 +246,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
                 textAnchor={anchor}
                 fill="var(--md-on-surface-variant)"
                 fontSize="10"
-                fontFamily="JetBrains Mono, Consolas, ui-monospace, monospace"
+                fontFamily="var(--font-sans)"
               >
                 {label}
               </text>
@@ -299,7 +304,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
               textAnchor="middle"
               fill="var(--md-on-surface-variant)"
               fontSize="12"
-              fontFamily="JetBrains Mono, Consolas, ui-monospace, monospace"
+              fontFamily="var(--font-sans)"
             >
               Ожидание данных...
             </text>

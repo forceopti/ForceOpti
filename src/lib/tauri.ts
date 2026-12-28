@@ -438,7 +438,7 @@ export async function openExternalUrl(url: string): Promise<void> {
 }
 
 let mockPowerPlanState: PowerPlanState | null = null;
-let mockUiPrefs: UiPrefs = { theme: "dark" };
+let mockUiPrefs: UiPrefs = { theme: "dark", glass: false };
 
 export async function getHardwareSpecs(
   forceRefresh: boolean
