@@ -9,7 +9,7 @@
     "requires_reboot": false,
     "apply_cmd": "$list = (powercfg /list 2>$null) -join \"`n\"; $target = $null; if ($list -match 'e9a42b02-d5df-448d-aa00-03f14749eb61') { $target = 'e9a42b02-d5df-448d-aa00-03f14749eb61' } elseif ($list -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') { $target = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' } else { $dup = (powercfg /duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1) -join ' '; if ($dup -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { $target = $Matches[1] } }; if (-not $target) { throw 'Не удалось найти или создать схему высокой производительности.' }; powercfg /setactive $target | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; Write-Output \"Активирована схема питания: $target\"",
     "revert_cmd": "powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; Write-Output 'Активирована сбалансированная схема питания.'",
-    "check_cmd": "[bool](((powercfg /getactivescheme) -join ' ') -match 'e9a42b02-d5df-448d-aa00-03f14749eb61|8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c')"
+    "check_cmd": "$active = ((powercfg /getactivescheme 2>$null) -join ' '); if ($active -match 'e9a42b02-d5df-448d-aa00-03f14749eb61|8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') { $true } else { $q = (powercfg /qh SCHEME_CURRENT fea3413e-7e05-4911-9a71-700331f1c294 245d8541-3943-4422-b025-13a784f679b7 2>$null) -join ' '; $m = [regex]::Matches($q, '0x[0-9a-fA-F]{8}'); ($m.Count -ge 1) -and ($m[0].Value -eq '0x00000001') }"
   },
   {
     "id": "power_hibernation_off",
@@ -31,8 +31,8 @@
     "risk": "safe",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; powercfg /setactive SCHEME_CURRENT | Out-Null; Write-Output 'Временное отключение USB-портов (AC) отключено.'",
-    "revert_cmd": "powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; powercfg /setactive SCHEME_CURRENT | Out-Null; Write-Output 'Временное отключение USB-портов (AC) включено обратно.'",
+    "apply_cmd": "powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; powercfg /setactive SCHEME_CURRENT | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg /setactive завершился с кодом $LASTEXITCODE.\" }; Write-Output 'Временное отключение USB-портов (AC) отключено.'",
+    "revert_cmd": "powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg завершился с кодом $LASTEXITCODE.\" }; powercfg /setactive SCHEME_CURRENT | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"powercfg /setactive завершился с кодом $LASTEXITCODE.\" }; Write-Output 'Временное отключение USB-портов (AC) включено обратно.'",
     "check_cmd": "$out = (powercfg /query SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 2>$null) -join ' '; $m = [regex]::Matches($out, '0x[0-9a-fA-F]{8}'); ($m.Count -ge 1) -and ($m[0].Value -eq '0x00000000')"
   },
   {
@@ -139,7 +139,7 @@
     "risk": "safe",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; Write-Output \"Отключено фоновых служб: $count\"",
+    "apply_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { throw 'Подходящие службы не найдены в системе.' }; Write-Output \"Отключено фоновых служб: $count\"",
     "revert_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Set-Service -Name $n -StartupType Manual; $count++ } }; Write-Output \"Переведено в ручной режим (Manual): $count\"",
     "check_cmd": "$found = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -gt 0) -and (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
   },
@@ -151,7 +151,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$svc = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба SysMain отсутствует в системе.' } else { Stop-Service -Name 'SysMain' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'SysMain' -StartupType Disabled; Write-Output 'Служба SysMain остановлена и отключена.' }",
+    "apply_cmd": "$svc = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; if (-not $svc) { throw 'Служба SysMain отсутствует в системе.' }; Stop-Service -Name 'SysMain' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'SysMain' -StartupType Disabled; Write-Output 'Служба SysMain остановлена и отключена.'",
     "revert_cmd": "$svc = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба SysMain отсутствует в системе.' } else { Set-Service -Name 'SysMain' -StartupType Automatic; Start-Service -Name 'SysMain' -ErrorAction SilentlyContinue; Write-Output 'Служба SysMain переведена в автоматический режим и запущена.' }",
     "check_cmd": "$s = Get-Service -Name 'SysMain' -ErrorAction SilentlyContinue; ($null -ne $s) -and ($s.StartType -eq 'Disabled')"
   },
@@ -163,7 +163,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$svc = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба WSearch отсутствует в системе.' } else { Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'WSearch' -StartupType Disabled; Write-Output 'Служба WSearch остановлена и отключена.' }",
+    "apply_cmd": "$svc = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; if (-not $svc) { throw 'Служба WSearch отсутствует в системе.' }; Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'WSearch' -StartupType Disabled; Write-Output 'Служба WSearch остановлена и отключена.'",
     "revert_cmd": "$svc = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба WSearch отсутствует в системе.' } else { Set-Service -Name 'WSearch' -StartupType Automatic; Start-Service -Name 'WSearch' -ErrorAction SilentlyContinue; Write-Output 'Служба WSearch переведена в автоматический режим и запущена.' }",
     "check_cmd": "$s = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue; ($null -ne $s) -and ($s.StartType -eq 'Disabled')"
   },
@@ -175,7 +175,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$svc = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба Spooler отсутствует в системе.' } else { Stop-Service -Name 'Spooler' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'Spooler' -StartupType Disabled; Write-Output 'Служба Spooler остановлена и отключена.' }",
+    "apply_cmd": "$svc = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; if (-not $svc) { throw 'Служба Spooler отсутствует в системе.' }; Stop-Service -Name 'Spooler' -Force -ErrorAction SilentlyContinue; Set-Service -Name 'Spooler' -StartupType Disabled; Write-Output 'Служба Spooler остановлена и отключена.'",
     "revert_cmd": "$svc = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; if (-not $svc) { Write-Output 'Служба Spooler отсутствует в системе.' } else { Set-Service -Name 'Spooler' -StartupType Automatic; Start-Service -Name 'Spooler' -ErrorAction SilentlyContinue; Write-Output 'Служба Spooler переведена в автоматический режим и запущена.' }",
     "check_cmd": "$s = Get-Service -Name 'Spooler' -ErrorAction SilentlyContinue; ($null -ne $s) -and ($s.StartType -eq 'Disabled')"
   },
@@ -201,7 +201,7 @@
     "requires_reboot": true,
     "apply_cmd": "$p = 'HKCU:\\Control Panel\\Mouse'; Set-ItemProperty -Path $p -Name 'MouseSpeed' -Type String -Value '0'; Set-ItemProperty -Path $p -Name 'MouseThreshold1' -Type String -Value '0'; Set-ItemProperty -Path $p -Name 'MouseThreshold2' -Type String -Value '0'; Write-Output 'Акселерация мыши отключена.'",
     "revert_cmd": "$p = 'HKCU:\\Control Panel\\Mouse'; Set-ItemProperty -Path $p -Name 'MouseSpeed' -Type String -Value '1'; Set-ItemProperty -Path $p -Name 'MouseThreshold1' -Type String -Value '6'; Set-ItemProperty -Path $p -Name 'MouseThreshold2' -Type String -Value '10'; Write-Output 'Стандартная акселерация мыши восстановлена.'",
-    "check_cmd": "$v = (Get-ItemProperty -Path 'HKCU:\\Control Panel\\Mouse' -Name 'MouseSpeed' -ErrorAction SilentlyContinue).MouseSpeed; ($null -ne $v) -and ($v -eq '0')"
+    "check_cmd": "$k = Get-ItemProperty -Path 'HKCU:\\Control Panel\\Mouse' -ErrorAction SilentlyContinue; ($null -ne $k) -and ($k.MouseSpeed -eq '0') -and ($k.MouseThreshold1 -eq '0') -and ($k.MouseThreshold2 -eq '0')"
   },
   {
     "id": "gaming_mmcss_priority",
@@ -213,7 +213,7 @@
     "requires_reboot": true,
     "apply_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games'; if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }; Set-ItemProperty -Path $p -Name 'GPU Priority' -Type DWord -Value 8; Set-ItemProperty -Path $p -Name 'Priority' -Type DWord -Value 6; Set-ItemProperty -Path $p -Name 'Scheduling Category' -Type String -Value 'High'; Write-Output 'Параметры MMCSS для игр оптимизированы.'",
     "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games'; if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }; Set-ItemProperty -Path $p -Name 'GPU Priority' -Type DWord -Value 8; Set-ItemProperty -Path $p -Name 'Priority' -Type DWord -Value 2; Set-ItemProperty -Path $p -Name 'Scheduling Category' -Type String -Value 'Medium'; Write-Output 'Параметры MMCSS для игр возвращены к значениям по умолчанию.'",
-    "check_cmd": "$k = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games' -ErrorAction SilentlyContinue; ($null -ne $k) -and ([int]$k.Priority -eq 6) -and ($k.'Scheduling Category' -eq 'High')"
+    "check_cmd": "$k = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games' -ErrorAction SilentlyContinue; ($null -ne $k) -and ($null -ne $k.'GPU Priority') -and ($null -ne $k.Priority) -and ([int]$k.'GPU Priority' -eq 8) -and ([int]$k.Priority -eq 6) -and ($k.'Scheduling Category' -eq 'High')"
   },
   {
     "id": "gaming_network_throttling",
@@ -225,7 +225,7 @@
     "requires_reboot": true,
     "apply_cmd": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\" /v NetworkThrottlingIndex /t REG_DWORD /d 0xffffffff /f | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"reg.exe завершился с кодом $LASTEXITCODE. Требуются права администратора.\" }; Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -Name 'SystemResponsiveness' -Type DWord -Value 10; Write-Output 'Сетевой троттлинг MMCSS отключён (SystemResponsiveness = 10).'",
     "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile'; Set-ItemProperty -Path $p -Name 'NetworkThrottlingIndex' -Type DWord -Value 10; Set-ItemProperty -Path $p -Name 'SystemResponsiveness' -Type DWord -Value 20; Write-Output 'Параметры MMCSS возвращены к стандартным значениям (10 / 20).'",
-    "check_cmd": "$v = (Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -Name 'NetworkThrottlingIndex' -ErrorAction SilentlyContinue).NetworkThrottlingIndex; ($null -ne $v) -and ([int64]$v -eq -1 -or [int64]$v -eq 4294967295)"
+    "check_cmd": "$k = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -ErrorAction SilentlyContinue; ($null -ne $k) -and ($null -ne $k.NetworkThrottlingIndex) -and ($null -ne $k.SystemResponsiveness) -and ([int64]$k.NetworkThrottlingIndex -eq -1 -or [int64]$k.NetworkThrottlingIndex -eq 4294967295) -and ([int]$k.SystemResponsiveness -eq 10)"
   },
   {
     "id": "gaming_disable_mpo",
@@ -236,7 +236,7 @@
     "kind": "toggle",
     "requires_reboot": true,
     "apply_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm'; if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }; Set-ItemProperty -Path $p -Name 'OverlayTestMode' -Type DWord -Value 5; Write-Output 'Multi-Plane Overlay отключён (OverlayTestMode = 5).'",
-    "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm'; if (Test-Path $p) { Remove-ItemProperty -Path $p -Name 'OverlayTestMode' -ErrorAction SilentlyContinue }; Write-Output 'Параметр OverlayTestMode удалён; MPO возвращён к стандартному поведению.'",
+    "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm'; if ((Test-Path $p) -and ($null -ne (Get-ItemProperty -Path $p -Name 'OverlayTestMode' -ErrorAction SilentlyContinue).OverlayTestMode)) { Remove-ItemProperty -Path $p -Name 'OverlayTestMode' -ErrorAction Stop }; Write-Output 'Параметр OverlayTestMode удалён; MPO возвращён к стандартному поведению.'",
     "check_cmd": "$v = (Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -Name 'OverlayTestMode' -ErrorAction SilentlyContinue).OverlayTestMode; ($null -ne $v) -and ([int]$v -eq 5)"
   },
   {
@@ -283,7 +283,7 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; Write-Output \"Отключено служб Xbox: $count\"",
+    "apply_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { throw 'Подходящие службы Xbox не найдены в системе.' }; Write-Output \"Отключено служб Xbox: $count\"",
     "revert_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Set-Service -Name $n -StartupType Manual; $count++ } }; Write-Output \"Переведено в ручной режим (Manual): $count\"",
     "check_cmd": "$found = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -gt 0) -and (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
   },
@@ -307,9 +307,9 @@
     "risk": "moderate",
     "kind": "toggle",
     "requires_reboot": false,
-    "apply_cmd": "$props = Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet' }; if (-not $props) { throw 'На сетевых адаптерах свойство Energy-Efficient Ethernet не обнаружено.' }; foreach ($prop in $props) { Set-NetAdapterAdvancedProperty -Name $prop.Name -RegistryKeyword $prop.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction Stop }; Write-Output 'Энергосбережение Ethernet (EEE) отключено.'",
-    "revert_cmd": "$props = Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet' }; if (-not $props) { throw 'На сетевых адаптерах свойство Energy-Efficient Ethernet не обнаружено.' }; foreach ($prop in $props) { Set-NetAdapterAdvancedProperty -Name $prop.Name -RegistryKeyword $prop.RegistryKeyword -RegistryValue '1' -NoRestart -ErrorAction Stop }; Write-Output 'Энергосбережение Ethernet (EEE) включено обратно.'",
-    "check_cmd": "$props = @(Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet' }); ($props.Count -gt 0) -and (-not ($props | Where-Object { [string]$_.RegistryValue -ne '0' }))"
+    "apply_cmd": "$props = Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EEELinkAdvertisement','AdvancedEEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet|Энергосберег' }; if (-not $props) { throw 'На сетевых адаптерах свойство Energy-Efficient Ethernet не обнаружено.' }; foreach ($prop in $props) { Set-NetAdapterAdvancedProperty -Name $prop.Name -RegistryKeyword $prop.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction Stop }; Write-Output 'Энергосбережение Ethernet (EEE) отключено.'",
+    "revert_cmd": "$props = Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EEELinkAdvertisement','AdvancedEEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet|Энергосберег' }; if (-not $props) { throw 'На сетевых адаптерах свойство Energy-Efficient Ethernet не обнаружено.' }; foreach ($prop in $props) { Set-NetAdapterAdvancedProperty -Name $prop.Name -RegistryKeyword $prop.RegistryKeyword -RegistryValue '1' -NoRestart -ErrorAction Stop }; Write-Output 'Энергосбережение Ethernet (EEE) включено обратно.'",
+    "check_cmd": "$props = @(Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EEELinkAdvertisement','AdvancedEEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet|Энергосберег' }); ($props.Count -gt 0) -and (-not ($props | Where-Object { [string]$_.RegistryValue -ne '0' }))"
   },
   {
     "id": "cleanup_temp_and_dx_cache",
@@ -344,7 +344,7 @@
     "kind": "toggle",
     "requires_reboot": false,
     "apply_cmd": "if (Get-Command Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue) { Delete-DeliveryOptimizationCache -Force -ErrorAction SilentlyContinue 6>$null | Out-Null }; $p = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization'; if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }; Set-ItemProperty -Path $p -Name 'DODownloadMode' -Type DWord -Value 0; Write-Output 'Кэш оптимизации доставки очищен, P2P-обновления отключены (DODownloadMode = 0).'",
-    "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization'; if (Test-Path $p) { Remove-ItemProperty -Path $p -Name 'DODownloadMode' -ErrorAction SilentlyContinue }; Write-Output 'Политика DODownloadMode удалена; оптимизация доставки возвращена к настройкам по умолчанию.'",
+    "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization'; if ((Test-Path $p) -and ($null -ne (Get-ItemProperty -Path $p -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode)) { Remove-ItemProperty -Path $p -Name 'DODownloadMode' -ErrorAction Stop }; Write-Output 'Политика DODownloadMode удалена; оптимизация доставки возвращена к настройкам по умолчанию.'",
     "check_cmd": "$v = (Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization' -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode; ($null -ne $v) -and ([int]$v -eq 0)"
   }
 ]

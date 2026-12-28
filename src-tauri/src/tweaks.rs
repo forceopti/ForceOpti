@@ -301,10 +301,10 @@ pub fn revert_tweak_by_id(id: &str) -> CommandResult {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
-    use super::{classify_verify_status, load_tweaks};
-    use crate::models::{TweakCategory, TweakKind, VerifyStatus};
+    use super::{build_batch_check_script, classify_verify_status, load_tweaks};
+    use crate::models::{TweakCategory, TweakDefinition, TweakKind, TweakRisk, VerifyStatus};
 
     #[test]
     fn verify_status_classification_covers_all_states() {
@@ -454,6 +454,118 @@ mod tests {
                     .expect("PowerShell 5.1 syntax validation failed");
                 assert_eq!(out.trim(), "ALL_SYNTAX_OK");
             }
+        }
+    }
+
+    #[test]
+    fn tweaks_revert_and_check_invariants_hold() {
+        let tweaks = load_tweaks().expect("tweaks.json must parse cleanly");
+        let by_id: HashMap<&str, &TweakDefinition> =
+            tweaks.iter().map(|t| (t.id.as_str(), t)).collect();
+
+        for id in ["gaming_disable_mpo", "cleanup_delivery_opt"] {
+            let t = by_id[id];
+            assert!(
+                t.revert_cmd.contains("Remove-ItemProperty")
+                    && t.revert_cmd.contains("-ErrorAction Stop"),
+                "{id}.revert_cmd must use Remove-ItemProperty -ErrorAction Stop"
+            );
+            assert!(
+                !t.revert_cmd.contains("Remove-ItemProperty -Path $p -Name 'OverlayTestMode' -ErrorAction SilentlyContinue")
+                    && !t.revert_cmd.contains("Remove-ItemProperty -Path $p -Name 'DODownloadMode' -ErrorAction SilentlyContinue"),
+                "{id}.revert_cmd must not swallow Remove-ItemProperty errors"
+            );
+        }
+
+        assert!(
+            by_id["power_high_performance"]
+                .check_cmd
+                .contains("245d8541-3943-4422-b025-13a784f679b7"),
+            "power_high_performance.check_cmd must check PERSONALITY for duplicated schemes"
+        );
+
+        assert!(
+            by_id["gaming_network_throttling"]
+                .check_cmd
+                .contains("NetworkThrottlingIndex")
+                && by_id["gaming_network_throttling"]
+                    .check_cmd
+                    .contains("SystemResponsiveness"),
+            "gaming_network_throttling.check_cmd must verify both NetworkThrottlingIndex and SystemResponsiveness"
+        );
+
+        let mmcss = by_id["gaming_mmcss_priority"];
+        assert!(
+            mmcss.check_cmd.contains("GPU Priority")
+                && mmcss.check_cmd.contains("Priority")
+                && mmcss.check_cmd.contains("Scheduling Category"),
+            "gaming_mmcss_priority.check_cmd must verify GPU Priority, Priority, and Scheduling Category"
+        );
+
+        let mouse = by_id["gaming_disable_mouse_accel"];
+        assert!(
+            mouse.check_cmd.contains("MouseSpeed")
+                && mouse.check_cmd.contains("MouseThreshold1")
+                && mouse.check_cmd.contains("MouseThreshold2"),
+            "gaming_disable_mouse_accel.check_cmd must verify all 3 mouse values"
+        );
+
+        let eee = by_id["network_disable_eee"];
+        for cmd in [&eee.apply_cmd, &eee.revert_cmd, &eee.check_cmd] {
+            assert!(
+                cmd.contains("EEELinkAdvertisement") && cmd.contains("AdvancedEEE"),
+                "network_disable_eee must match Intel/Realtek EEE keywords"
+            );
+        }
+
+        for id in [
+            "system_disable_sysmain",
+            "system_disable_wsearch",
+            "system_disable_spooler",
+            "system_disable_bloat_services",
+            "gaming_disable_xbox_services",
+        ] {
+            assert!(
+                by_id[id].apply_cmd.contains("throw "),
+                "{id}.apply_cmd must throw when target service(s) are missing"
+            );
+        }
+    }
+
+    #[test]
+    fn batch_check_script_handles_cyrillic_and_utf8_safely() {
+        let tweak = TweakDefinition {
+            id: "твик_проверка_кириллицы".to_string(),
+            title: "Проверка кириллицы".to_string(),
+            description: "Тест UTF-8 границы".to_string(),
+            category: TweakCategory::System,
+            risk: TweakRisk::Safe,
+            kind: TweakKind::Toggle,
+            requires_reboot: false,
+            apply_cmd: "Write-Output 'ok'".to_string(),
+            revert_cmd: "Write-Output 'revert'".to_string(),
+            check_cmd: "#     GUID настройки питания: проверка\n$true".to_string(),
+        };
+
+        let script = build_batch_check_script(&[tweak]);
+        assert!(script.contains("Test-CheckBlock '"));
+
+        #[cfg(windows)]
+        {
+            use base64::engine::general_purpose::STANDARD;
+            use base64::Engine;
+
+            let b64 = STANDARD.encode(script.as_bytes());
+            let validator = format!(
+                "$code = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{b64}'))\n\
+                 $t = $null; $e = $null\n\
+                 [void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$t, [ref]$e)\n\
+                 if ($e -and $e.Count -gt 0) {{ throw ($e[0].Message) }}\n\
+                 Write-Output 'BATCH_SYNTAX_OK'"
+            );
+            let out = crate::powershell::run_powershell_raw(&validator)
+                .expect("batch check script syntax validation failed");
+            assert_eq!(out.trim(), "BATCH_SYNTAX_OK");
         }
     }
 }
