@@ -76,11 +76,12 @@ export function DashboardView({
       : 0;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 h-full p-5 gap-4 max-w-[1440px] w-full mx-auto">
-      <section
-        aria-label="Ключевые метрики"
-        className="grid grid-cols-4 gap-4 shrink-0"
-      >
+    <div className="flex-1 min-h-0 w-full overflow-y-auto">
+      <div className="min-h-full flex flex-col p-5 gap-4 max-w-[1440px] w-full mx-auto">
+        <section
+          aria-label="Ключевые метрики"
+          className="grid grid-cols-4 gap-4 shrink-0"
+        >
         <div className="fo-surface bg-surface-container rounded-[24px] p-4 flex flex-col justify-between gap-2.5">
           <span className="text-[12px] font-medium text-on-surface-variant">
             CPU
@@ -164,13 +165,13 @@ export function DashboardView({
         </div>
       </section>
 
-      <section className="grid grid-cols-12 gap-4 flex-1 min-h-0">
-        <div className="col-span-8 flex flex-col min-h-0 min-w-0">
+      <section className="grid grid-cols-12 gap-4 flex-1 shrink-0 min-h-[260px]">
+        <div className="col-span-8 flex flex-col min-h-[260px] min-w-0">
           <TelemetryChart history={history} />
         </div>
 
-        <aside className="fo-surface col-span-4 bg-surface-container rounded-[24px] p-5 flex flex-col justify-between gap-3 min-h-0 min-w-0">
-          <div className="space-y-3 min-h-0 overflow-y-auto">
+        <aside className="fo-surface col-span-4 bg-surface-container rounded-[24px] p-5 flex flex-col justify-between gap-4 min-h-[260px] min-w-0">
+          <div className="space-y-3">
             <h2 className="text-[14px] font-semibold text-on-surface leading-tight">
               Статус системы
             </h2>
@@ -354,6 +355,7 @@ export function DashboardView({
           );
         })}
       </section>
+      </div>
     </div>
   );
 }

@@ -122,7 +122,7 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
   const isCpuPeak = latest ? clampPercent(latest.cpu) > 80 : false;
 
   return (
-    <section className="fo-surface bg-surface-container rounded-[24px] p-5 flex flex-col flex-1 min-h-0 min-w-0">
+    <section className="fo-surface bg-surface-container rounded-[24px] p-5 flex flex-col flex-1 min-h-[240px] min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
         <div>
           <h2 className="text-[14px] font-semibold text-on-surface leading-tight">
@@ -173,14 +173,17 @@ export function TelemetryChart({ history }: TelemetryChartProps) {
         </div>
       </div>
 
-      <div ref={containerRef} className="w-full flex-1 min-h-[140px] relative">
+      <div
+        ref={containerRef}
+        className="w-full flex-1 min-h-[160px] relative overflow-hidden"
+      >
         <svg
           width="100%"
           height="100%"
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           role="img"
           aria-label="График загрузки CPU и памяти RAM за последние 90 секунд"
-          className="block w-full h-full"
+          className="block absolute inset-0 w-full h-full"
         >
           <defs>
             <linearGradient id="m3-cpu-area" x1="0" y1="0" x2="0" y2="1">
