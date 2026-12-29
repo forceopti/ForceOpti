@@ -182,7 +182,8 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
         .map(|t| t.id.clone())
         .collect();
 
-    let baseline_store = baseline::sync_baseline_with_scan(&enabled_toggle_ids, force_reset_baseline);
+    let baseline_store =
+        baseline::sync_baseline_with_scan(&enabled_toggle_ids, force_reset_baseline)?;
 
     Ok(definitions
         .into_iter()
@@ -252,7 +253,7 @@ fn normalize_apply_result(mut result: CommandResult) -> (CommandResult, bool) {
         result.stdout = msg.trim().to_string();
         if result.stderr.trim().is_empty() {
             result.stderr =
-                "Предупреждение: целевые службы отсутствуют на этой сборке Windows, твик пропущен без статуса DRIFT."
+                "Предупреждение: целевые компоненты или службы отсутствуют на этой системе, твик пропущен без статуса DRIFT."
                     .to_string();
         }
         return (result, true);
@@ -277,12 +278,19 @@ pub fn apply_tweak_by_id(id: &str) -> CommandResult {
         return not_found_result(id);
     };
 
-    let (result, skipped) = normalize_apply_result(powershell::run_powershell(&tweak.apply_cmd));
+    let (mut result, skipped) = normalize_apply_result(powershell::run_powershell(&tweak.apply_cmd));
     if result.success && tweak.kind == TweakKind::Toggle {
-        if skipped {
-            baseline::unmark_applied_by_app(&tweak.id);
+        let baseline_res = if skipped {
+            baseline::unmark_applied_by_app(&tweak.id)
         } else {
-            baseline::mark_applied_by_app(&tweak.id);
+            baseline::mark_applied_by_app(&tweak.id)
+        };
+        if let Err(warn) = baseline_res {
+            if result.stderr.trim().is_empty() {
+                result.stderr = warn;
+            } else {
+                result.stderr = format!("{} {warn}", result.stderr.trim());
+            }
         }
     }
     result
@@ -314,9 +322,15 @@ pub fn revert_tweak_by_id(id: &str) -> CommandResult {
         };
     }
 
-    let result = powershell::run_powershell(&tweak.revert_cmd);
+    let mut result = powershell::run_powershell(&tweak.revert_cmd);
     if result.success {
-        baseline::unmark_applied_by_app(&tweak.id);
+        if let Err(warn) = baseline::unmark_applied_by_app(&tweak.id) {
+            if result.stderr.trim().is_empty() {
+                result.stderr = warn;
+            } else {
+                result.stderr = format!("{} {warn}", result.stderr.trim());
+            }
+        }
     }
     result
 }
@@ -541,6 +555,20 @@ mod tests {
             assert!(
                 cmd.contains("EEELinkAdvertisement") && cmd.contains("AdvancedEEE"),
                 "network_disable_eee must match Intel/Realtek EEE keywords"
+            );
+        }
+        assert!(
+            eee.apply_cmd.contains("FORCEOPTI_SKIP:"),
+            "network_disable_eee.apply_cmd must emit FORCEOPTI_SKIP: when EEE is unsupported"
+        );
+
+        for id in ["cleanup_temp_and_dx_cache", "cleanup_gpu_shader_cache"] {
+            let cmd = &by_id[id].apply_cmd;
+            assert!(
+                cmd.contains("Get-ChildItem -LiteralPath $d")
+                    && cmd.contains("Test-Path -LiteralPath $_")
+                    && !cmd.contains("Get-ChildItem -Path $d"),
+                "{id}.apply_cmd must use -LiteralPath for paths with brackets"
             );
         }
 

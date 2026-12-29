@@ -40,6 +40,7 @@ const NAV_TABS: { id: NavTab; label: string }[] = [
   { id: "system", label: "System" },
   { id: "tweaks", label: "Tweaks" },
   { id: "power", label: "Power" },
+  { id: "nvidia", label: "NVIDIA" },
   { id: "cleaner", label: "Clean" },
 ];
 

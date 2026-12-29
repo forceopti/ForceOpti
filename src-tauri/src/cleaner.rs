@@ -1,10 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::baseline::app_data_dir;
 use crate::models::{
@@ -150,53 +150,132 @@ fn format_memory_label(bytes: u64) -> String {
     }
 }
 
-fn is_descendant_of_self(sys: &System, mut pid: sysinfo::Pid, self_pid: u32) -> bool {
-    for _ in 0..6 {
-        let Some(proc_info) = sys.process(pid) else {
-            return false;
-        };
-        let Some(parent_pid) = proc_info.parent() else {
-            return false;
-        };
-        if parent_pid.as_u32() == self_pid {
-            return true;
-        }
-        if parent_pid == pid {
-            return false;
-        }
-        pid = parent_pid;
-    }
-    false
+#[derive(Debug, Clone)]
+struct ProcessEntry {
+    pid: u32,
+    parent_pid: Option<u32>,
+    name: String,
+    memory_bytes: u64,
+    cmd_line: String,
+    exe_path: String,
 }
 
-fn collect_process_groups() -> Vec<ProcessGroup> {
-    let mut sys = System::new();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    let self_pid = std::process::id();
+fn refresh_processes_with_metadata(sys: &mut System) {
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_cmd(UpdateKind::Always)
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cwd(UpdateKind::OnlyIfNotSet),
+    );
+}
 
+fn snapshot_processes(sys: &System) -> Vec<ProcessEntry> {
+    sys.processes()
+        .iter()
+        .map(|(pid, process)| {
+            let cmd_line = process
+                .cmd()
+                .iter()
+                .map(|part| part.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(" ");
+
+            let mut path_parts = Vec::new();
+            if let Some(exe) = process.exe() {
+                path_parts.push(exe.to_string_lossy().into_owned());
+            }
+            if let Some(cwd) = process.cwd() {
+                path_parts.push(cwd.to_string_lossy().into_owned());
+            }
+
+            ProcessEntry {
+                pid: pid.as_u32(),
+                parent_pid: process.parent().map(|p| p.as_u32()),
+                name: process.name().to_string_lossy().into_owned(),
+                memory_bytes: process.memory(),
+                cmd_line,
+                exe_path: path_parts.join(" "),
+            }
+        })
+        .collect()
+}
+
+fn is_forceopti_webview2_entry(entry: &ProcessEntry) -> bool {
+    if normalize_process_name(&entry.name) != "msedgewebview2" {
+        return false;
+    }
+    let cmd_lower = entry.cmd_line.to_lowercase();
+    let path_lower = entry.exe_path.to_lowercase();
+    cmd_lower.contains("com.forceopti.app")
+        || cmd_lower.contains("forceopti")
+        || path_lower.contains("com.forceopti.app")
+        || path_lower.contains("forceopti")
+}
+
+fn collect_protected_pids(entries: &[ProcessEntry], self_pid: u32) -> HashSet<u32> {
+    let mut protected = HashSet::new();
+    let mut queue = VecDeque::new();
+
+    if protected.insert(self_pid) {
+        queue.push_back(self_pid);
+    }
+
+    let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+    for entry in entries {
+        if let Some(parent) = entry.parent_pid {
+            if parent != entry.pid {
+                children_by_parent
+                    .entry(parent)
+                    .or_default()
+                    .push(entry.pid);
+            }
+        }
+
+        let is_seed = normalize_process_name(&entry.name) == "forceopti"
+            || is_forceopti_webview2_entry(entry);
+        if is_seed && protected.insert(entry.pid) {
+            queue.push_back(entry.pid);
+        }
+    }
+
+    while let Some(parent_pid) = queue.pop_front() {
+        if let Some(children) = children_by_parent.get(&parent_pid) {
+            for &child_pid in children {
+                if protected.insert(child_pid) {
+                    queue.push_back(child_pid);
+                }
+            }
+        }
+    }
+
+    protected
+}
+
+fn build_process_groups(entries: &[ProcessEntry], self_pid: u32) -> Vec<ProcessGroup> {
+    let protected_pids = collect_protected_pids(entries, self_pid);
     let mut grouped: HashMap<String, ProcessGroup> = HashMap::new();
 
-    for (pid, process) in sys.processes() {
-        let pid_u32 = pid.as_u32();
-        let name = process.name().to_string_lossy().to_string();
-
-        if is_descendant_of_self(&sys, *pid, self_pid)
-            || is_whitelisted_process(&name, Some(pid_u32), self_pid)
+    for entry in entries {
+        if protected_pids.contains(&entry.pid)
+            || is_whitelisted_process(&entry.name, Some(entry.pid), self_pid)
         {
             continue;
         }
 
-        let key = name.to_ascii_lowercase();
-        let entry = grouped.entry(key).or_insert_with(|| ProcessGroup {
-            name: name.clone(),
+        let key = entry.name.to_ascii_lowercase();
+        let group = grouped.entry(key).or_insert_with(|| ProcessGroup {
+            name: entry.name.clone(),
             count: 0,
             memory_bytes: 0,
             pids: Vec::new(),
         });
 
-        entry.count += 1;
-        entry.memory_bytes = entry.memory_bytes.saturating_add(process.memory());
-        entry.pids.push(pid_u32);
+        group.count += 1;
+        group.memory_bytes = group.memory_bytes.saturating_add(entry.memory_bytes);
+        group.pids.push(entry.pid);
     }
 
     let min_bytes = (MIN_MEMORY_MB as f64 * 1024.0 * 1024.0) as u64;
@@ -208,6 +287,37 @@ fn collect_process_groups() -> Vec<ProcessGroup> {
     groups.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
     groups.truncate(MAX_GROUPS);
     groups
+}
+
+fn select_kill_targets(
+    entries: &[ProcessEntry],
+    allowed_norms: &HashSet<String>,
+    self_pid: u32,
+) -> Vec<(u32, String, u64)> {
+    let protected_pids = collect_protected_pids(entries, self_pid);
+    let mut targets = Vec::new();
+
+    for entry in entries {
+        if protected_pids.contains(&entry.pid)
+            || is_whitelisted_process(&entry.name, Some(entry.pid), self_pid)
+        {
+            continue;
+        }
+
+        let norm = normalize_process_name(&entry.name);
+        if allowed_norms.contains(&norm) {
+            targets.push((entry.pid, entry.name.clone(), entry.memory_bytes));
+        }
+    }
+
+    targets
+}
+
+fn collect_process_groups() -> Vec<ProcessGroup> {
+    let mut sys = System::new();
+    refresh_processes_with_metadata(&mut sys);
+    let entries = snapshot_processes(&sys);
+    build_process_groups(&entries, std::process::id())
 }
 
 fn ai_config_path() -> PathBuf {
@@ -1257,41 +1367,36 @@ pub fn kill_selected_processes(names: Vec<String>) -> KillProcessesResult {
     let mut sys = System::new();
     sys.refresh_memory();
     let used_before = sys.used_memory();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
+    refresh_processes_with_metadata(&mut sys);
 
     let allowed_set: HashSet<String> = allowed_norms.iter().cloned().collect();
-    let mut targets: Vec<(sysinfo::Pid, String, u64)> = Vec::new();
+    let initial_entries = snapshot_processes(&sys);
+    let targets = select_kill_targets(&initial_entries, &allowed_set, self_pid);
 
-    for (pid, process) in sys.processes() {
-        let pid_u32 = pid.as_u32();
-        let name = process.name().to_string_lossy().to_string();
-
-        if is_descendant_of_self(&sys, *pid, self_pid)
-            || is_whitelisted_process(&name, Some(pid_u32), self_pid)
-        {
-            continue;
-        }
-
-        let norm = normalize_process_name(&name);
-        if allowed_set.contains(&norm) {
-            targets.push((*pid, name, process.memory()));
-        }
-    }
+    // Recompute protected PIDs right before issuing kill() by concrete PID.
+    refresh_processes_with_metadata(&mut sys);
+    let fresh_entries = snapshot_processes(&sys);
+    let fresh_protected = collect_protected_pids(&fresh_entries, self_pid);
 
     let mut killed_names_set: HashSet<String> = HashSet::new();
     let mut failed_candidates: Vec<(sysinfo::Pid, String)> = Vec::new();
     let mut killed_pids_count: usize = 0;
     let mut working_set_bytes: u64 = 0;
 
-    for (pid, name, mem) in targets {
-        if is_descendant_of_self(&sys, pid, self_pid)
-            || is_whitelisted_process(&name, Some(pid.as_u32()), self_pid)
-        {
+    for (pid_u32, name, mem) in targets {
+        if fresh_protected.contains(&pid_u32) {
             continue;
         }
+        let pid = sysinfo::Pid::from_u32(pid_u32);
         let Some(process) = sys.process(pid) else {
             continue;
         };
+        let live_name = process.name().to_string_lossy().into_owned();
+        if is_whitelisted_process(&live_name, Some(pid_u32), self_pid)
+            || normalize_process_name(&live_name) != normalize_process_name(&name)
+        {
+            continue;
+        }
         if process.kill() {
             killed_pids_count += 1;
             working_set_bytes = working_set_bytes.saturating_add(mem);
@@ -1304,12 +1409,15 @@ pub fn kill_selected_processes(names: Vec<String>) -> KillProcessesResult {
     if killed_pids_count > 0 || !failed_candidates.is_empty() {
         std::thread::sleep(Duration::from_millis(500));
         sys.refresh_memory();
-        sys.refresh_processes(ProcessesToUpdate::All, true);
+        refresh_processes_with_metadata(&mut sys);
     }
+
+    let post_entries = snapshot_processes(&sys);
+    let post_protected = collect_protected_pids(&post_entries, self_pid);
 
     let mut failed_names_set: HashSet<String> = HashSet::new();
     for (pid, name) in failed_candidates {
-        if sys.process(pid).is_some() && !is_descendant_of_self(&sys, pid, self_pid) {
+        if sys.process(pid).is_some() && !post_protected.contains(&pid.as_u32()) {
             failed_names_set.insert(name);
         }
     }
@@ -1367,11 +1475,13 @@ pub fn kill_selected_processes(names: Vec<String>) -> KillProcessesResult {
 mod tests {
     use super::{
         build_chat_completions_url, build_models_url, build_offline_recommendations,
-        build_request_headers, enforce_verdict_guard, filter_and_sort_models,
-        filter_kill_candidates, get_ai_providers, hydrate_ai_config, is_whitelisted_process,
-        normalize_base_url, normalize_model_for_provider, parse_ai_recommendations,
-        parse_gemini_native_models, redact_secret, ProcessGroup,
+        build_process_groups, build_request_headers, collect_protected_pids, enforce_verdict_guard,
+        filter_and_sort_models, filter_kill_candidates, get_ai_providers, hydrate_ai_config,
+        is_whitelisted_process, normalize_base_url, normalize_model_for_provider,
+        parse_ai_recommendations, parse_gemini_native_models, redact_secret, select_kill_targets,
+        ProcessEntry, ProcessGroup,
     };
+    use std::collections::HashSet;
     use crate::models::{AiConfig, CleanerVerdict};
 
     #[test]
@@ -1700,5 +1810,132 @@ mod tests {
             hydrated.provider_models.get("openrouter").map(String::as_str),
             Some("google/gemma-4-31b-it:free")
         );
+    }
+
+    fn make_entry(
+        pid: u32,
+        parent_pid: Option<u32>,
+        name: &str,
+        mb: u64,
+        cmd_line: &str,
+        exe_path: &str,
+    ) -> ProcessEntry {
+        ProcessEntry {
+            pid,
+            parent_pid,
+            name: name.to_string(),
+            memory_bytes: mb * 1024 * 1024,
+            cmd_line: cmd_line.to_string(),
+            exe_path: exe_path.to_string(),
+        }
+    }
+
+    #[test]
+    fn protected_pids_covers_multilevel_tree_and_forceopti_webview2_cmdline() {
+        let self_pid = 1000;
+        let entries = vec![
+            make_entry(1000, Some(500), "ForceOpti.exe", 90, "ForceOpti.exe", ""),
+            // Direct child msedgewebview2
+            make_entry(1010, Some(1000), "msedgewebview2.exe", 64, "--type=browser", ""),
+            // Grandchildren (GPU + Renderer)
+            make_entry(1020, Some(1010), "msedgewebview2.exe", 110, "--type=gpu-process", ""),
+            make_entry(1030, Some(1010), "msedgewebview2.exe", 145, "--type=renderer", ""),
+            // Deep descendants (levels 4..8, beyond old 6-hop cap)
+            make_entry(1040, Some(1030), "msedgewebview2.exe", 35, "--type=utility", ""),
+            make_entry(1050, Some(1040), "msedgewebview2.exe", 28, "--type=utility", ""),
+            make_entry(1060, Some(1050), "msedgewebview2.exe", 22, "--type=utility", ""),
+            make_entry(1070, Some(1060), "msedgewebview2.exe", 18, "--type=utility", ""),
+            make_entry(1080, Some(1070), "msedgewebview2.exe", 16, "--type=utility", ""),
+            // Reparented / orphaned ForceOpti WebView2 identified by Cyrillic user-data-dir
+            make_entry(
+                2010,
+                Some(99999),
+                "msedgewebview2.exe",
+                85,
+                r#"msedgewebview2.exe --user-data-dir="C:\Users\Тест\AppData\Local\com.forceopti.app\EBWebView""#,
+                "",
+            ),
+            // Child of orphaned ForceOpti WebView2
+            make_entry(2020, Some(2010), "msedgewebview2.exe", 55, "--type=renderer", ""),
+            // Mixed-case FORCEOPTI path
+            make_entry(
+                2030,
+                Some(88888),
+                "MsEdgeWebView2.exe",
+                42,
+                "",
+                r#"C:\Program Files\FORCEOPTI\EBWebView"#,
+            ),
+        ];
+
+        let protected = collect_protected_pids(&entries, self_pid);
+        for pid in [1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 2010, 2020, 2030] {
+            assert!(protected.contains(&pid), "expected PID {pid} to be protected");
+        }
+
+        let groups = build_process_groups(&entries, self_pid);
+        assert!(
+            groups.is_empty(),
+            "no ForceOpti or its WebView2 processes may appear in scanned groups"
+        );
+    }
+
+    #[test]
+    fn foreign_msedgewebview2_preserved_when_outside_forceopti_tree() {
+        let self_pid = 1000;
+        let entries = vec![
+            make_entry(1000, Some(500), "ForceOpti.exe", 80, "", ""),
+            make_entry(1010, Some(1000), "msedgewebview2.exe", 120, "--type=browser", ""),
+            make_entry(1020, Some(1010), "msedgewebview2.exe", 80, "--type=renderer", ""),
+            make_entry(
+                1030,
+                Some(7777),
+                "msedgewebview2.exe",
+                60,
+                "--user-data-dir=C:\\AppData\\Local\\com.forceopti.app\\EBWebView",
+                "",
+            ),
+            // Foreign WebView2 tree (e.g. Widgets / Teams)
+            make_entry(
+                3000,
+                Some(900),
+                "Widgets.exe",
+                45,
+                "",
+                "",
+            ),
+            make_entry(
+                3010,
+                Some(3000),
+                "msedgewebview2.exe",
+                40,
+                "--user-data-dir=C:\\Users\\User\\AppData\\Local\\Microsoft\\Windows\\Widgets\\EBWebView",
+                "",
+            ),
+            make_entry(
+                3020,
+                Some(3010),
+                "msedgewebview2.exe",
+                35,
+                "--type=renderer",
+                "",
+            ),
+        ];
+
+        let groups = build_process_groups(&entries, self_pid);
+        let webview_group = groups
+            .iter()
+            .find(|g| g.name.eq_ignore_ascii_case("msedgewebview2.exe"))
+            .expect("foreign msedgewebview2.exe group must remain visible");
+
+        assert_eq!(webview_group.count, 2);
+        assert_eq!(webview_group.memory_bytes, (40 + 35) * 1024 * 1024);
+        assert_eq!(webview_group.pids, vec![3010, 3020]);
+
+        let mut allowed = HashSet::new();
+        allowed.insert("msedgewebview2".to_string());
+        let targets = select_kill_targets(&entries, &allowed, self_pid);
+        let target_pids: Vec<u32> = targets.into_iter().map(|(pid, _, _)| pid).collect();
+        assert_eq!(target_pids, vec![3010, 3020]);
     }
 }

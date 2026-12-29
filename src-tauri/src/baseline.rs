@@ -1,14 +1,109 @@
+use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::de::DeserializeOwned;
+
 use crate::models::{BaselineStore, UiPrefs};
+
+static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum JsonLoadOutcome<T> {
+    Loaded(T),
+    NotFound,
+    Corrupted {
+        backup_path: Option<PathBuf>,
+        error: String,
+    },
+    IoError(String),
+}
 
 pub fn app_data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     base.join("ForceOpti")
+}
+
+pub fn corrupt_backup_path(path: &Path) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_else(|| OsString::from("config.json"));
+    name.push(".corrupt");
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(name),
+        _ => PathBuf::from(name),
+    }
+}
+
+pub fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|err| format!("Не удалось создать каталог конфигурации: {err}"))?;
+        }
+    }
+
+    let mut tmp_name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_else(|| OsString::from("config.json"));
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    tmp_name.push(format!(".{}.{seq}.tmp", std::process::id()));
+    let tmp_path = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    };
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp_path)?;
+        file.write_all(content.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "Не удалось записать временный файл {}: {err}",
+            tmp_path.display()
+        ));
+    }
+
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "Не удалось атомарно сохранить {}: {err}",
+            path.display()
+        ));
+    }
+
+    Ok(())
+}
+
+pub fn load_json_checked<T: DeserializeOwned>(path: &Path) -> JsonLoadOutcome<T> {
+    let raw = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == ErrorKind::NotFound => return JsonLoadOutcome::NotFound,
+        Err(err) => return JsonLoadOutcome::IoError(err.to_string()),
+    };
+
+    match serde_json::from_str::<T>(&raw) {
+        Ok(parsed) => JsonLoadOutcome::Loaded(parsed),
+        Err(parse_err) => {
+            let backup = corrupt_backup_path(path);
+            let backup_saved = write_atomic(&backup, &raw).is_ok();
+            JsonLoadOutcome::Corrupted {
+                backup_path: if backup_saved { Some(backup) } else { None },
+                error: parse_err.to_string(),
+            }
+        }
+    }
 }
 
 fn baseline_path() -> PathBuf {
@@ -60,19 +155,37 @@ pub fn utc_now_iso() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
-pub fn load_baseline() -> Option<BaselineStore> {
-    let path = baseline_path();
-    let raw = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+fn format_corrupt_baseline_error(backup_path: Option<&Path>, error: &str) -> String {
+    match backup_path {
+        Some(backup) => format!(
+            "Файл baseline.json повреждён ({error}). Копия сохранена в {}. Исходный снимок не перезаписан.",
+            backup.display()
+        ),
+        None => format!(
+            "Файл baseline.json повреждён ({error}). Исходный снимок не перезаписан."
+        ),
+    }
 }
 
-pub fn save_baseline(store: &BaselineStore) -> Result<(), String> {
-    let dir = app_data_dir();
-    fs::create_dir_all(&dir)
-        .map_err(|err| format!("Не удалось создать каталог конфигурации: {err}"))?;
+pub fn load_baseline_checked_from(path: &Path) -> JsonLoadOutcome<BaselineStore> {
+    load_json_checked(path)
+}
+
+pub fn load_baseline_checked() -> JsonLoadOutcome<BaselineStore> {
+    load_baseline_checked_from(&baseline_path())
+}
+
+pub fn load_baseline() -> Option<BaselineStore> {
+    match load_baseline_checked() {
+        JsonLoadOutcome::Loaded(store) => Some(store),
+        _ => None,
+    }
+}
+
+pub fn save_baseline_to(path: &Path, store: &BaselineStore) -> Result<(), String> {
     let json = serde_json::to_string_pretty(store)
         .map_err(|err| format!("Не удалось сериализовать baseline.json: {err}"))?;
-    fs::write(baseline_path(), json)
+    write_atomic(path, &json)
         .map_err(|err| format!("Не удалось сохранить baseline.json: {err}"))
 }
 
@@ -99,13 +212,38 @@ pub fn apply_scan_to_store(
     (store, true)
 }
 
-pub fn sync_baseline_with_scan(enabled_toggle_ids: &[String], force_reset: bool) -> BaselineStore {
-    let existing = if force_reset { None } else { load_baseline() };
-    let (store, should_save) = apply_scan_to_store(existing, enabled_toggle_ids, force_reset);
-    if should_save {
-        let _ = save_baseline(&store);
+pub fn sync_baseline_with_scan_at(
+    path: &Path,
+    enabled_toggle_ids: &[String],
+    force_reset: bool,
+) -> Result<BaselineStore, String> {
+    if force_reset {
+        let (store, _) = apply_scan_to_store(None, enabled_toggle_ids, true);
+        save_baseline_to(path, &store)?;
+        return Ok(store);
     }
-    store
+
+    match load_baseline_checked_from(path) {
+        JsonLoadOutcome::Loaded(store) => Ok(store),
+        JsonLoadOutcome::NotFound => {
+            let (store, _) = apply_scan_to_store(None, enabled_toggle_ids, false);
+            save_baseline_to(path, &store)?;
+            Ok(store)
+        }
+        JsonLoadOutcome::Corrupted { backup_path, error } => {
+            Err(format_corrupt_baseline_error(backup_path.as_deref(), &error))
+        }
+        JsonLoadOutcome::IoError(err) => Err(format!(
+            "Не удалось прочитать baseline.json: {err}. Исходный снимок не перезаписан."
+        )),
+    }
+}
+
+pub fn sync_baseline_with_scan(
+    enabled_toggle_ids: &[String],
+    force_reset: bool,
+) -> Result<BaselineStore, String> {
+    sync_baseline_with_scan_at(&baseline_path(), enabled_toggle_ids, force_reset)
 }
 
 pub fn add_applied_id(store: &mut BaselineStore, id: &str) {
@@ -118,21 +256,49 @@ pub fn remove_applied_id(store: &mut BaselineStore, id: &str) {
     store.applied_by_app_ids.retain(|item| item != id);
 }
 
-pub fn mark_applied_by_app(id: &str) {
-    let mut store = load_baseline().unwrap_or_else(|| BaselineStore {
-        created_at: utc_now_iso(),
-        pre_existing_ids: Vec::new(),
-        applied_by_app_ids: Vec::new(),
-    });
+pub fn mark_applied_by_app_at(path: &Path, id: &str) -> Result<(), String> {
+    let mut store = match load_baseline_checked_from(path) {
+        JsonLoadOutcome::Loaded(s) => s,
+        JsonLoadOutcome::NotFound => BaselineStore {
+            created_at: utc_now_iso(),
+            pre_existing_ids: Vec::new(),
+            applied_by_app_ids: Vec::new(),
+        },
+        JsonLoadOutcome::Corrupted { backup_path, error } => {
+            return Err(format_corrupt_baseline_error(backup_path.as_deref(), &error));
+        }
+        JsonLoadOutcome::IoError(err) => {
+            return Err(format!(
+                "Не удалось прочитать baseline.json: {err}. Исходный снимок не перезаписан."
+            ));
+        }
+    };
     add_applied_id(&mut store, id);
-    let _ = save_baseline(&store);
+    save_baseline_to(path, &store)
 }
 
-pub fn unmark_applied_by_app(id: &str) {
-    if let Some(mut store) = load_baseline() {
-        remove_applied_id(&mut store, id);
-        let _ = save_baseline(&store);
+pub fn mark_applied_by_app(id: &str) -> Result<(), String> {
+    mark_applied_by_app_at(&baseline_path(), id)
+}
+
+pub fn unmark_applied_by_app_at(path: &Path, id: &str) -> Result<(), String> {
+    match load_baseline_checked_from(path) {
+        JsonLoadOutcome::Loaded(mut store) => {
+            remove_applied_id(&mut store, id);
+            save_baseline_to(path, &store)
+        }
+        JsonLoadOutcome::NotFound => Ok(()),
+        JsonLoadOutcome::Corrupted { backup_path, error } => {
+            Err(format_corrupt_baseline_error(backup_path.as_deref(), &error))
+        }
+        JsonLoadOutcome::IoError(err) => Err(format!(
+            "Не удалось прочитать baseline.json: {err}. Исходный снимок не перезаписан."
+        )),
     }
+}
+
+pub fn unmark_applied_by_app(id: &str) -> Result<(), String> {
+    unmark_applied_by_app_at(&baseline_path(), id)
 }
 
 fn ui_prefs_path() -> PathBuf {
@@ -180,12 +346,9 @@ pub fn load_ui_prefs() -> UiPrefs {
 }
 
 pub fn save_ui_prefs(prefs: &UiPrefs) -> Result<(), String> {
-    let dir = app_data_dir();
-    fs::create_dir_all(&dir)
-        .map_err(|err| format!("Не удалось создать каталог конфигурации: {err}"))?;
     let json = serde_json::to_string_pretty(prefs)
         .map_err(|err| format!("Не удалось сериализовать ui_prefs.json: {err}"))?;
-    fs::write(ui_prefs_path(), json)
+    write_atomic(&ui_prefs_path(), &json)
         .map_err(|err| format!("Не удалось сохранить ui_prefs.json: {err}"))
 }
 
@@ -271,5 +434,79 @@ mod tests {
             }
         );
         assert_eq!(parse_ui_prefs("not valid json"), UiPrefs::default());
+    }
+
+    #[test]
+    fn write_atomic_creates_and_replaces_without_leaving_tmp_files() {
+        use super::write_atomic;
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!(
+            "forceopti_atomic_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let target = dir.join("config.json");
+
+        write_atomic(&target, r#"{"step":1}"#).expect("first atomic write");
+        assert_eq!(fs::read_to_string(&target).unwrap(), r#"{"step":1}"#);
+
+        write_atomic(&target, r#"{"step":2}"#).expect("second atomic replace");
+        assert_eq!(fs::read_to_string(&target).unwrap(), r#"{"step":2}"#);
+
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover .tmp files found");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupted_baseline_creates_corrupt_backup_and_refuses_overwrite() {
+        use super::{
+            corrupt_backup_path, mark_applied_by_app_at, sync_baseline_with_scan_at,
+        };
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!(
+            "forceopti_corrupt_baseline_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let missing = dir.join("fresh_baseline.json");
+        let fresh = sync_baseline_with_scan_at(&missing, &["tweak_a".to_string()], false)
+            .expect("missing baseline should initialize cleanly");
+        assert_eq!(fresh.pre_existing_ids, vec!["tweak_a".to_string()]);
+        assert!(missing.exists());
+
+        let broken_path = dir.join("baseline.json");
+        let broken_raw = "{broken json";
+        fs::write(&broken_path, broken_raw).unwrap();
+
+        let err = sync_baseline_with_scan_at(&broken_path, &["tweak_b".to_string()], false)
+            .expect_err("corrupted baseline must not be silently overwritten");
+        assert!(err.contains("повреждён"));
+        assert!(!err.contains('!'));
+
+        let backup = corrupt_backup_path(&broken_path);
+        assert!(backup.exists(), ".corrupt backup must be created");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), broken_raw);
+        assert_eq!(
+            fs::read_to_string(&broken_path).unwrap(),
+            broken_raw,
+            "original corrupted baseline.json must stay untouched"
+        );
+
+        let mark_err = mark_applied_by_app_at(&broken_path, "tweak_c")
+            .expect_err("mark_applied_by_app must not overwrite corrupted baseline");
+        assert!(mark_err.contains("повреждён"));
+        assert_eq!(fs::read_to_string(&broken_path).unwrap(), broken_raw);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

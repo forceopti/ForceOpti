@@ -5,6 +5,7 @@ import { CleanerView } from "./components/CleanerView";
 import { ConsoleView } from "./components/ConsoleView";
 import { DashboardView } from "./components/DashboardView";
 import { PowerView } from "./components/PowerView";
+import { NvidiaView } from "./components/NvidiaView";
 import { SystemView } from "./components/SystemView";
 import type { TelemetrySample } from "./components/TelemetryChart";
 import { Titlebar } from "./components/Titlebar";
@@ -19,6 +20,8 @@ import {
 import {
   analyzeProcesses,
   applyAiPowerPlan,
+  applyNvidiaGamingPreset,
+  applyNvidiaSetting,
   applyTweak,
   createRestorePoint,
   fetchProviderModels,
@@ -29,6 +32,8 @@ import {
   getBackupStatus,
   getCpuTopology,
   getHardwareSpecs,
+  getNvidiaAppPowerMode,
+  getNvidiaStatus,
   getSystemStats,
   getTweaks,
   getUiPrefs,
@@ -36,17 +41,20 @@ import {
   killSelectedProcesses,
   openExternalUrl,
   openSystemRestore,
+  pickGameExecutable,
   proposeAiPowerPlan,
   proposeOfflinePowerPlan,
   refreshBaseline,
   rescanSystem,
   restartAsAdmin,
+  restoreNvidiaBaseline,
   revertAiPowerPlan,
   revertTweak,
   runSystemDiagnostics,
   saveAiConfig,
   saveBackupPrefs,
   saveUiPrefs,
+  setNvidiaAppPowerMode,
   testAiConnection,
   verifyTweaks,
 } from "./lib/tauri";
@@ -67,6 +75,9 @@ import type {
   HardwareSpecs,
   KillProcessesResult,
   NavTab,
+  NvidiaActionResult,
+  NvidiaAppPowerMode,
+  NvidiaStatus,
   PowerPlanGoal,
   PowerPlanState,
   PresetProgress,
@@ -180,6 +191,17 @@ export default function App() {
     useState<AiPowerPlanProposal | null>(null);
   const [powerPlanBusy, setPowerPlanBusy] = useState(false);
   const [powerPlanError, setPowerPlanError] = useState<string | null>(null);
+  const [nvidiaStatus, setNvidiaStatus] = useState<NvidiaStatus | null>(null);
+  const [nvidiaLoading, setNvidiaLoading] = useState(false);
+  const [nvidiaBusy, setNvidiaBusy] = useState(false);
+  const [nvidiaBusySettingId, setNvidiaBusySettingId] = useState<string | null>(
+    null
+  );
+  const [nvidiaAppExe, setNvidiaAppExe] = useState("cs2.exe");
+  const [nvidiaAppPower, setNvidiaAppPower] =
+    useState<NvidiaAppPowerMode | null>(null);
+  const [nvidiaAppLoading, setNvidiaAppLoading] = useState(false);
+  const [nvidiaAppBusy, setNvidiaAppBusy] = useState(false);
   const [logs, setLogs] = useState<ConsoleLogEntry[]>([]);
   const [unreadError, setUnreadError] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -435,6 +457,32 @@ export default function App() {
       .finally(() => {
         if (mountedRef.current) {
           setBackupStatusLoading(false);
+        }
+      });
+    setNvidiaLoading(true);
+    void getNvidiaStatus()
+      .then((st) => {
+        if (mountedRef.current) {
+          setNvidiaStatus(st);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mountedRef.current) {
+          setNvidiaLoading(false);
+        }
+      });
+    setNvidiaAppLoading(true);
+    void getNvidiaAppPowerMode("cs2.exe")
+      .then((appMode) => {
+        if (mountedRef.current) {
+          setNvidiaAppPower(appMode);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mountedRef.current) {
+          setNvidiaAppLoading(false);
         }
       });
     setDiagnosticsLoading(true);
@@ -1353,6 +1401,32 @@ export default function App() {
           setBackupStatusLoading(false);
         }
       });
+    setNvidiaLoading(true);
+    void getNvidiaStatus()
+      .then((st) => {
+        if (mountedRef.current) {
+          setNvidiaStatus(st);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mountedRef.current) {
+          setNvidiaLoading(false);
+        }
+      });
+    setNvidiaAppLoading(true);
+    void getNvidiaAppPowerMode("cs2.exe")
+      .then((appMode) => {
+        if (mountedRef.current) {
+          setNvidiaAppPower(appMode);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mountedRef.current) {
+          setNvidiaAppLoading(false);
+        }
+      });
     setDiagnosticsLoading(true);
     setDiagnosticsError(null);
     const start = performance.now();
@@ -1621,6 +1695,285 @@ export default function App() {
     }
   }, [appendLog, powerPlanBusy, showToast]);
 
+  const handleRefreshNvidia = useCallback(async () => {
+    if (nvidiaLoading || nvidiaBusy) return;
+    setNvidiaLoading(true);
+    setNvidiaAppLoading(true);
+    const start = performance.now();
+    try {
+      const [st, appMode] = await Promise.all([
+        getNvidiaStatus(),
+        getNvidiaAppPowerMode(nvidiaAppExe),
+      ]);
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        setNvidiaStatus(st);
+        setNvidiaAppPower(appMode);
+        appendLog(
+          "Чтение профиля NVIDIA DRS",
+          durationMs,
+          {
+            success: true,
+            stdout: st.available
+              ? `${st.status_message}${st.driver_version ? ` (Driver ${st.driver_version})` : ""}`
+              : st.status_message,
+            stderr: "",
+            executed_cmd: "NvAPI_DRS_LoadSettings",
+          },
+          "ok"
+        );
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      appendLog(
+        "Чтение профиля NVIDIA DRS",
+        durationMs,
+        {
+          success: false,
+          stdout: "",
+          stderr: toErrorMessage(error),
+          executed_cmd: "NvAPI_DRS_LoadSettings",
+        },
+        "warn"
+      );
+    } finally {
+      if (mountedRef.current) {
+        setNvidiaLoading(false);
+        setNvidiaAppLoading(false);
+      }
+    }
+  }, [appendLog, nvidiaAppExe, nvidiaBusy, nvidiaLoading]);
+
+  const runNvidiaMutation = useCallback(
+    async (
+      actionLabel: string,
+      busyKey: string,
+      executedCmd: string,
+      fn: () => Promise<NvidiaActionResult>
+    ) => {
+      if (nvidiaBusy || nvidiaLoading) return;
+      setNvidiaBusy(true);
+      setNvidiaBusySettingId(busyKey);
+      const start = performance.now();
+      try {
+        const res = await fn();
+        const durationMs = performance.now() - start;
+        if (mountedRef.current) {
+          setNvidiaStatus(res.status);
+        }
+        const alreadyHasCode =
+          res.nvapi_status !== null &&
+          res.message_ru.includes(String(res.nvapi_status));
+        const statusSuffix =
+          res.nvapi_status !== null && !res.success && !alreadyHasCode
+            ? ` (NVAPI ${res.nvapi_status})`
+            : "";
+        appendLog(
+          actionLabel,
+          durationMs,
+          {
+            success: res.success,
+            stdout: res.success ? res.message_ru : "",
+            stderr: res.success ? "" : `${res.message_ru}${statusSuffix}`,
+            executed_cmd: executedCmd,
+          },
+          res.success && !res.warning ? "ok" : "warn"
+        );
+        showToast(res.success, res.message_ru);
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        const msg = toErrorMessage(error);
+        appendLog(
+          actionLabel,
+          durationMs,
+          {
+            success: false,
+            stdout: "",
+            stderr: msg,
+            executed_cmd: executedCmd,
+          },
+          "warn"
+        );
+        showToast(false, msg);
+      } finally {
+        if (mountedRef.current) {
+          setNvidiaBusy(false);
+          setNvidiaBusySettingId(null);
+        }
+      }
+    },
+    [appendLog, nvidiaBusy, nvidiaLoading, showToast]
+  );
+
+  const handleApplyNvidiaSetting = useCallback(
+    (settingId: string, value: string) => {
+      void runNvidiaMutation(
+        `NVIDIA DRS: ${settingId} = ${value}`,
+        settingId,
+        `NvAPI_DRS_SetSetting(${settingId}, ${value})`,
+        () => applyNvidiaSetting(settingId, value)
+      );
+    },
+    [runNvidiaMutation]
+  );
+
+  const handleSelectNvidiaAppExe = useCallback(
+    async (exeName: string) => {
+      const clean = exeName.trim();
+      if (!clean || nvidiaAppLoading || nvidiaAppBusy) return;
+      setNvidiaAppExe(clean);
+      setNvidiaAppLoading(true);
+      const start = performance.now();
+      try {
+        const appMode = await getNvidiaAppPowerMode(clean);
+        const durationMs = performance.now() - start;
+        if (mountedRef.current) {
+          setNvidiaAppExe(appMode.exe_name || clean);
+          setNvidiaAppPower(appMode);
+          appendLog(
+            `Профиль игры NVIDIA: ${clean}`,
+            durationMs,
+            {
+              success: appMode.available,
+              stdout: appMode.available
+                ? `${appMode.mode_label} (${appMode.profile_name ?? "пользовательский"})`
+                : "",
+              stderr: appMode.available ? "" : appMode.status_message,
+              executed_cmd: `NvAPI_DRS_FindApplicationByName(${clean})`,
+            },
+            appMode.available ? "ok" : "warn"
+          );
+        }
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        appendLog(
+          `Профиль игры NVIDIA: ${clean}`,
+          durationMs,
+          {
+            success: false,
+            stdout: "",
+            stderr: toErrorMessage(error),
+            executed_cmd: `NvAPI_DRS_FindApplicationByName(${clean})`,
+          },
+          "warn"
+        );
+      } finally {
+        if (mountedRef.current) {
+          setNvidiaAppLoading(false);
+        }
+      }
+    },
+    [appendLog, nvidiaAppBusy, nvidiaAppLoading]
+  );
+
+  const handlePickNvidiaGameExe = useCallback(async (): Promise<
+    string | null
+  > => {
+    try {
+      return await pickGameExecutable();
+    } catch (error) {
+      const msg = toErrorMessage(error);
+      appendLog(
+        "Выбор файла игры",
+        0,
+        {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "GetOpenFileNameW",
+        },
+        "warn"
+      );
+      showToast(false, msg);
+      return null;
+    }
+  }, [appendLog, showToast]);
+
+  const handleSetNvidiaAppPowerMode = useCallback(
+    async (exeName: string, mode: string) => {
+      if (nvidiaAppBusy || nvidiaAppLoading || nvidiaBusy) return;
+      setNvidiaAppBusy(true);
+      const start = performance.now();
+      try {
+        const res = await setNvidiaAppPowerMode(exeName, mode);
+        const durationMs = performance.now() - start;
+        if (mountedRef.current) {
+          setNvidiaAppPower(res.app_mode);
+          setNvidiaStatus(res.status);
+        }
+        const alreadyHasCode =
+          res.nvapi_status !== null &&
+          res.message_ru.includes(String(res.nvapi_status));
+        const suffix =
+          res.nvapi_status !== null && !res.success && !alreadyHasCode
+            ? ` (NVAPI ${res.nvapi_status})`
+            : "";
+        appendLog(
+          `NVIDIA App (${exeName}): ${mode}`,
+          durationMs,
+          {
+            success: res.success,
+            stdout: res.success ? res.message_ru : "",
+            stderr: res.success ? "" : `${res.message_ru}${suffix}`,
+            executed_cmd: `set_nvidia_app_power_mode(${exeName}, ${mode})`,
+          },
+          res.success && !res.warning ? "ok" : "warn"
+        );
+        showToast(res.success, res.message_ru);
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        const msg = toErrorMessage(error);
+        appendLog(
+          `NVIDIA App (${exeName}): ${mode}`,
+          durationMs,
+          {
+            success: false,
+            stdout: "",
+            stderr: msg,
+            executed_cmd: `set_nvidia_app_power_mode(${exeName}, ${mode})`,
+          },
+          "warn"
+        );
+        showToast(false, msg);
+      } finally {
+        if (mountedRef.current) {
+          setNvidiaAppBusy(false);
+        }
+      }
+    },
+    [appendLog, nvidiaAppBusy, nvidiaAppLoading, nvidiaBusy, showToast]
+  );
+
+  const handleApplyNvidiaPreset = useCallback(() => {
+    void runNvidiaMutation(
+      "NVIDIA DRS: Игровой пресет",
+      "__preset__",
+      "apply_nvidia_gaming_preset",
+      applyNvidiaGamingPreset
+    ).then(() =>
+      getNvidiaAppPowerMode(nvidiaAppExe)
+        .then((appMode) => {
+          if (mountedRef.current) setNvidiaAppPower(appMode);
+        })
+        .catch(() => {})
+    );
+  }, [nvidiaAppExe, runNvidiaMutation]);
+
+  const handleRestoreNvidiaBaseline = useCallback(() => {
+    void runNvidiaMutation(
+      "NVIDIA DRS: Откат к исходным",
+      "__restore__",
+      "restore_nvidia_baseline",
+      restoreNvidiaBaseline
+    ).then(() =>
+      getNvidiaAppPowerMode(nvidiaAppExe)
+        .then((appMode) => {
+          if (mountedRef.current) setNvidiaAppPower(appMode);
+        })
+        .catch(() => {})
+    );
+  }, [nvidiaAppExe, runNvidiaMutation]);
+
   const toggleTweaks = tweaks.filter((t) => t.kind === "toggle");
   const driftCount = toggleTweaks.filter(
     (t) => t.verify_status === "DRIFT"
@@ -1742,6 +2095,28 @@ export default function App() {
               onRevertPowerPlan={() => void handleRevertPowerPlan()}
               onDiscardProposal={() => setPowerPlanProposal(null)}
               onOpenApiConfig={() => setApiModalOpen(true)}
+            />
+          ) : null}
+
+          {activeTab === "nvidia" ? (
+            <NvidiaView
+              status={nvidiaStatus}
+              loading={nvidiaLoading}
+              busy={nvidiaBusy}
+              busySettingId={nvidiaBusySettingId}
+              appExeName={nvidiaAppExe}
+              appPowerMode={nvidiaAppPower}
+              appPowerLoading={nvidiaAppLoading}
+              appPowerBusy={nvidiaAppBusy}
+              onSelectAppExe={(exe) => void handleSelectNvidiaAppExe(exe)}
+              onPickGameExe={handlePickNvidiaGameExe}
+              onSetAppPowerMode={(exe, mode) =>
+                void handleSetNvidiaAppPowerMode(exe, mode)
+              }
+              onRefresh={() => void handleRefreshNvidia()}
+              onApplySetting={handleApplyNvidiaSetting}
+              onApplyPreset={handleApplyNvidiaPreset}
+              onRestoreBaseline={handleRestoreNvidiaBaseline}
             />
           ) : null}
 

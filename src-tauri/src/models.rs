@@ -417,3 +417,64 @@ impl Default for BackupPrefs {
         }
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NvidiaSettingOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NvidiaSettingItem {
+    pub id: String,
+    pub title: String,
+    pub drs_id_hex: String,
+    pub current_value: String,
+    pub current_label: String,
+    pub raw_dword: Option<u32>,
+    pub hint_ru: String,
+    pub options: Vec<NvidiaSettingOption>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NvidiaStatus {
+    pub available: bool,
+    pub driver_version: Option<String>,
+    pub driver_branch: Option<String>,
+    pub status_message: String,
+    pub has_baseline: bool,
+    pub baseline_created_at: Option<String>,
+    pub settings: Vec<NvidiaSettingItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NvidiaActionResult {
+    pub success: bool,
+    pub warning: bool,
+    pub nvapi_status: Option<i32>,
+    pub message_ru: String,
+    pub status: NvidiaStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NvidiaAppPowerMode {
+    pub exe_name: String,
+    pub profile_found: bool,
+    pub profile_name: Option<String>,
+    pub mode: String,
+    pub mode_label: String,
+    pub raw_dword: Option<u32>,
+    pub inherited_dword: Option<u32>,
+    pub available: bool,
+    pub status_message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NvidiaAppPowerActionResult {
+    pub success: bool,
+    pub warning: bool,
+    pub nvapi_status: Option<i32>,
+    pub message_ru: String,
+    pub app_mode: NvidiaAppPowerMode,
+    pub status: NvidiaStatus,
+}

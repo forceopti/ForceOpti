@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde::Deserialize;
 
-use crate::baseline::{app_data_dir, utc_now_iso};
+use crate::baseline::{app_data_dir, utc_now_iso, write_atomic};
 use crate::cleaner::{
     apply_headers, build_chat_completions_url, build_http_client, build_request_headers,
     format_http_status_error, format_reqwest_error, load_ai_config, normalize_model_for_provider,
@@ -608,14 +608,21 @@ pub fn load_power_plan_state() -> Option<PowerPlanState> {
     serde_json::from_str(&raw).ok()
 }
 
-fn save_power_plan_state(state: &PowerPlanState) -> Result<(), String> {
-    let dir = app_data_dir();
-    fs::create_dir_all(&dir)
-        .map_err(|err| format!("Не удалось создать каталог конфигурации: {err}"))?;
+fn save_power_plan_state_to(path: &Path, state: &PowerPlanState) -> Result<(), String> {
     let json = serde_json::to_string_pretty(state)
         .map_err(|err| format!("Не удалось сериализовать power_plan_state.json: {err}"))?;
-    fs::write(power_plan_state_path(), json)
+    write_atomic(path, &json)
         .map_err(|err| format!("Не удалось сохранить power_plan_state.json: {err}"))
+}
+
+fn save_power_plan_state(state: &PowerPlanState) -> Result<(), String> {
+    save_power_plan_state_to(&power_plan_state_path(), state)
+}
+
+pub fn format_power_plan_save_warning(created_guid: &str, err: &str) -> String {
+    format!(
+        "Схема питания активирована (GUID {created_guid}), но не удалось сохранить power_plan_state.json ({err}). Откат через кнопку может быть недоступен."
+    )
 }
 
 // --- CPU Topology Detection ---
@@ -1976,7 +1983,9 @@ pub fn apply_ai_power_plan(proposal: AiPowerPlanProposal) -> CommandResult {
             plan_name: final_name.clone(),
             created_at: utc_now_iso(),
         };
-        let _ = save_power_plan_state(&state);
+        if let Err(err) = save_power_plan_state(&state) {
+            warn_lines.push(format_power_plan_save_warning(&created_guid, &err));
+        }
     }
 
     let mut out_msg = format!("Активирована схема '{final_name}' ({created_guid}) на базе Balanced.");
@@ -2651,5 +2660,36 @@ Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
             idle_ru.contains("движении мыши") && idle_ru.contains("IDLEDISABLE = 0"),
             "idle_behavior_ru for Esports with PERFEPP1=0% must explain mouse/background boost and IDLEDISABLE=0, got: {idle_ru}"
         );
+    }
+
+    #[test]
+    fn power_plan_state_saves_atomically_and_warning_contains_guid() {
+        use super::{format_power_plan_save_warning, save_power_plan_state_to};
+        use crate::models::PowerPlanState;
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!(
+            "forceopti_power_plan_state_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("power_plan_state.json");
+
+        let st = PowerPlanState {
+            previous_scheme_guid: BALANCED_SCHEME_GUID.to_string(),
+            created_scheme_guid: "11111111-2222-3333-4444-555555555555".to_string(),
+            plan_name: "ForceOpti · Esports".to_string(),
+            created_at: "2026-12-29T22:30:00Z".to_string(),
+        };
+        save_power_plan_state_to(&path, &st).expect("atomic save power plan state");
+        let raw = fs::read_to_string(&path).unwrap();
+        let parsed: PowerPlanState = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed.created_scheme_guid, st.created_scheme_guid);
+
+        let warn = format_power_plan_save_warning(&st.created_scheme_guid, "access denied");
+        assert!(warn.contains(&st.created_scheme_guid));
+        assert!(!warn.contains('!'));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Eye,
   EyeOff,
@@ -43,6 +45,81 @@ function sanitizeField(raw: string): string {
   return s;
 }
 
+function parseConnectionError(raw: string): {
+  summary: string;
+  details: string | null;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { summary: "Ошибка проверки подключения", details: null };
+  }
+
+  const urlIndex = trimmed.indexOf("URL:");
+  if (urlIndex > 0) {
+    const head = trimmed
+      .slice(0, urlIndex)
+      .trim()
+      .replace(/[\s.]+$/, "");
+    const tail = trimmed.slice(urlIndex).trim();
+    return {
+      summary: head || "Ошибка ответа AI-провайдера",
+      details: tail || null,
+    };
+  }
+
+  if (urlIndex === 0) {
+    let summary = "Не удалось выполнить запрос к AI-провайдеру";
+    if (trimmed.includes("timeout=true")) {
+      summary = "Превышен таймаут ожидания ответа от AI-провайдера";
+    } else if (trimmed.includes("connect=true")) {
+      summary = "Не удалось установить соединение с сервером AI-провайдера";
+    } else {
+      const httpMatch = trimmed.match(/\bHTTP\s+(\d{3})\b/i);
+      if (httpMatch) {
+        summary = `Ошибка ответа AI-провайдера (HTTP ${httpMatch[1]})`;
+      }
+    }
+    return { summary, details: trimmed };
+  }
+
+  if (trimmed.includes("\n")) {
+    const lines = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length > 1) {
+      return {
+        summary: lines[0],
+        details: lines.slice(1).join("\n"),
+      };
+    }
+  }
+
+  const pipeIdx = trimmed.indexOf(" | ");
+  const bodyIdx = trimmed.toLowerCase().indexOf("body:");
+  const splitIdx =
+    pipeIdx > 0 && bodyIdx > 0
+      ? Math.min(pipeIdx, bodyIdx)
+      : pipeIdx > 0
+        ? pipeIdx
+        : bodyIdx > 0
+          ? bodyIdx
+          : -1;
+
+  if (splitIdx > 0) {
+    const head = trimmed.slice(0, splitIdx).trim();
+    const tail = trimmed
+      .slice(splitIdx)
+      .replace(/^\s*\|\s*/, "")
+      .trim();
+    if (head && tail) {
+      return { summary: head, details: tail };
+    }
+  }
+
+  return { summary: trimmed, details: null };
+}
+
 export function ApiConfigModal({
   open,
   onClose,
@@ -78,8 +155,14 @@ export function ApiConfigModal({
   const [testResult, setTestResult] = useState<AiConnectionTestResult | null>(
     null
   );
+  const [showTestDetails, setShowTestDetails] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
+
+  const resetTestStatus = () => {
+    setTestResult(null);
+    setShowTestDetails(false);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -91,6 +174,7 @@ export function ApiConfigModal({
     setProviderModels(aiConfig.provider_models || {});
     setShowAllModels(false);
     setTestResult(null);
+    setShowTestDetails(false);
     setFetchModelsError(null);
     setConfigSaved(false);
   }, [aiConfig, open]);
@@ -205,7 +289,7 @@ export function ApiConfigModal({
     setApiKey(targetKey);
     setModel(normalizeModelId(targetModel));
     setShowAllModels(false);
-    setTestResult(null);
+    resetTestStatus();
     setFetchModelsError(null);
   };
 
@@ -228,7 +312,7 @@ export function ApiConfigModal({
   const handleTest = async () => {
     if (testingConnection) return;
     setTestingConnection(true);
-    setTestResult(null);
+    resetTestStatus();
     try {
       const res = await onTestConnection(buildDraftConfig());
       setTestResult(res);
@@ -281,9 +365,9 @@ export function ApiConfigModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="fo-surface w-full max-w-[740px] bg-surface-container rounded-[28px] overflow-hidden"
+        className="fo-surface w-full max-w-[740px] max-h-[90vh] flex flex-col bg-surface-container rounded-[28px] overflow-hidden"
       >
-        <div className="px-6 pt-5 pb-3 flex items-center justify-between gap-3">
+        <div className="px-6 pt-5 pb-3 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h2
               id="api-modal-title"
@@ -307,7 +391,10 @@ export function ApiConfigModal({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSaveConfig(e)} className="px-6 pb-6 pt-2 space-y-4">
+        <form
+          onSubmit={(e) => void handleSaveConfig(e)}
+          className="px-6 pb-6 pt-2 space-y-4 overflow-y-auto min-h-0"
+        >
           <div className="grid grid-cols-4 gap-2.5">
             {providers.map((preset) => {
               const isSelected = preset.id === providerId;
@@ -371,7 +458,7 @@ export function ApiConfigModal({
                   value={apiKey}
                   onChange={(e) => {
                     setApiKey(sanitizeField(e.target.value));
-                    setTestResult(null);
+                    resetTestStatus();
                   }}
                   placeholder={
                     activePreset.requires_key ? "Вставьте API-ключ" : "Опционально"
@@ -445,7 +532,7 @@ export function ApiConfigModal({
                         setManualModelMode(false);
                         setModel(val);
                       }
-                      setTestResult(null);
+                      resetTestStatus();
                     }}
                     className="h-10 w-full rounded-[14px] bg-surface-high px-3.5 font-mono text-[12px] text-on-surface focus:outline-none"
                   >
@@ -476,7 +563,7 @@ export function ApiConfigModal({
                     value={model}
                     onChange={(e) => {
                       setModel(sanitizeField(e.target.value));
-                      setTestResult(null);
+                      resetTestStatus();
                     }}
                     placeholder={activePreset.default_model || "model-id"}
                     className="h-10 w-full rounded-[14px] bg-surface-high px-3.5 font-mono text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
@@ -538,7 +625,7 @@ export function ApiConfigModal({
                 value={baseUrl}
                 onChange={(e) => {
                   setBaseUrl(sanitizeField(e.target.value));
-                  setTestResult(null);
+                  resetTestStatus();
                 }}
                 placeholder="http://localhost:11434/v1"
                 className="h-10 w-full rounded-[14px] bg-surface-high px-3.5 font-mono text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
@@ -550,60 +637,89 @@ export function ApiConfigModal({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <div className="min-w-0 flex-1">
-              {testResult ? (
-                <span
-                  className={[
-                    "inline-flex items-center gap-2 px-3 py-1 rounded-full tabular-nums text-[12px] font-medium",
-                    testResult.ok
-                      ? "bg-ok-container text-ok"
-                      : "bg-error-container text-on-error-container",
-                  ].join(" ")}
-                >
-                  {testResult.ok
-                    ? `OK · ${testResult.latency_ms} ms`
-                    : testResult.message}
-                </span>
-              ) : null}
-            </div>
+          {testResult ? (
+            (() => {
+              if (testResult.ok) {
+                return (
+                  <div className="w-full min-w-0 rounded-2xl bg-ok-container text-ok px-4 py-3">
+                    <p className="text-[12px] font-medium leading-snug break-words min-w-0 tabular-nums">
+                      Подключение успешно · {testResult.latency_ms} ms
+                      {testResult.resolved_model
+                        ? ` · ${normalizeModelId(testResult.resolved_model)}`
+                        : ""}
+                    </p>
+                  </div>
+                );
+              }
 
-            <div className="flex items-center gap-2 shrink-0">
-              {configSaved ? (
-                <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok mr-1">
-                  <Check size={14} strokeWidth={1.75} />
-                  Сохранено
-                </span>
-              ) : null}
+              const parsed = parseConnectionError(testResult.message);
+              return (
+                <div className="w-full min-w-0 rounded-2xl bg-error-container text-on-error-container px-4 py-3">
+                  <div className="flex items-start justify-between gap-3 min-w-0">
+                    <p className="text-[12px] font-medium leading-snug break-words min-w-0 flex-1">
+                      {parsed.summary}
+                    </p>
+                    {parsed.details ? (
+                      <button
+                        type="button"
+                        aria-expanded={showTestDetails}
+                        onClick={() => setShowTestDetails((prev) => !prev)}
+                        className="h-7 px-2.5 rounded-full bg-surface-container/60 hover:bg-surface-container text-[11px] font-medium text-on-surface inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors duration-150"
+                      >
+                        <span>{showTestDetails ? "Скрыть" : "Подробности"}</span>
+                        {showTestDetails ? (
+                          <ChevronUp size={12} strokeWidth={1.75} />
+                        ) : (
+                          <ChevronDown size={12} strokeWidth={1.75} />
+                        )}
+                      </button>
+                    ) : null}
+                  </div>
+                  {showTestDetails && parsed.details ? (
+                    <pre className="mt-2.5 rounded-[12px] bg-surface-container/75 px-3 py-2.5 font-mono text-[11px] leading-relaxed text-on-surface break-all whitespace-pre-wrap max-h-32 overflow-y-auto select-text">
+                      {parsed.details}
+                    </pre>
+                  ) : null}
+                </div>
+              );
+            })()
+          ) : null}
 
-              <button
-                type="button"
-                onClick={() => void handleTest()}
-                disabled={testingConnection || savingConfig}
-                className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
-              >
-                {testingConnection ? (
-                  <>
-                    <Loader2
-                      size={14}
-                      strokeWidth={1.75}
-                      className="animate-spin text-primary"
-                    />
-                    <span>Проверка...</span>
-                  </>
-                ) : (
-                  <span>Проверить подключение</span>
-                )}
-              </button>
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            {configSaved ? (
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok mr-1 whitespace-nowrap shrink-0">
+                <Check size={14} strokeWidth={1.75} />
+                Сохранено
+              </span>
+            ) : null}
 
-              <button
-                type="submit"
-                disabled={savingConfig || testingConnection}
-                className="h-9 px-5 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold transition-opacity duration-150 disabled:opacity-50"
-              >
-                {savingConfig ? "Сохранение..." : "Сохранить"}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void handleTest()}
+              disabled={testingConnection || savingConfig}
+              className="h-9 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+            >
+              {testingConnection ? (
+                <>
+                  <Loader2
+                    size={14}
+                    strokeWidth={1.75}
+                    className="animate-spin text-primary"
+                  />
+                  <span>Проверка...</span>
+                </>
+              ) : (
+                <span>Проверить подключение</span>
+              )}
+            </button>
+
+            <button
+              type="submit"
+              disabled={savingConfig || testingConnection}
+              className="h-9 px-5 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold whitespace-nowrap shrink-0 transition-opacity duration-150 disabled:opacity-50"
+            >
+              {savingConfig ? "Сохранение..." : "Сохранить"}
+            </button>
           </div>
         </form>
       </div>

@@ -1,7 +1,13 @@
 export type TweakCategory = "Power" | "System" | "Gaming" | "Network" | "Cleanup";
 export type TweakRisk = "safe" | "moderate";
 export type TweakKind = "toggle" | "action";
-export type NavTab = "dashboard" | "system" | "tweaks" | "power" | "cleaner";
+export type NavTab =
+  | "dashboard"
+  | "system"
+  | "tweaks"
+  | "power"
+  | "nvidia"
+  | "cleaner";
 export type VerifyStatus = "VERIFIED" | "DRIFT" | "PRE_EXISTING" | "INACTIVE";
 
 export interface TweakDefinition {
@@ -304,4 +310,59 @@ export interface BackupPrefs {
   auto_backup_before_first_tweak: boolean;
   auto_backup_before_first_cleanup: boolean;
   last_auto_backup_at: string | null;
+}
+
+export interface NvidiaSettingOption {
+  value: string;
+  label: string;
+}
+
+export interface NvidiaSettingItem {
+  id: string;
+  title: string;
+  drs_id_hex: string;
+  current_value: string;
+  current_label: string;
+  raw_dword: number | null;
+  hint_ru: string;
+  options: NvidiaSettingOption[];
+}
+
+export interface NvidiaStatus {
+  available: boolean;
+  driver_version: string | null;
+  driver_branch: string | null;
+  status_message: string;
+  has_baseline: boolean;
+  baseline_created_at: string | null;
+  settings: NvidiaSettingItem[];
+}
+
+export interface NvidiaActionResult {
+  success: boolean;
+  warning: boolean;
+  nvapi_status: number | null;
+  message_ru: string;
+  status: NvidiaStatus;
+}
+
+export interface NvidiaAppPowerMode {
+  exe_name: string;
+  profile_found: boolean;
+  profile_name: string | null;
+  mode: string;
+  mode_label: string;
+  raw_dword: number | null;
+  inherited_dword: number | null;
+  available: boolean;
+  status_message: string;
+}
+
+export interface NvidiaAppPowerActionResult {
+  success: boolean;
+  warning: boolean;
+  nvapi_status: number | null;
+  message_ru: string;
+  app_mode: NvidiaAppPowerMode;
+  status: NvidiaStatus;
 }

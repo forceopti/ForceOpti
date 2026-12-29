@@ -13,6 +13,10 @@ import type {
   CpuTopology,
   HardwareSpecs,
   KillProcessesResult,
+  NvidiaActionResult,
+  NvidiaAppPowerActionResult,
+  NvidiaAppPowerMode,
+  NvidiaStatus,
   PowerPlanGoal,
   PowerPlanState,
   RestorePointResult,
@@ -912,4 +916,283 @@ export async function killSelectedProcesses(
     freed_label: "240.5 MB",
     log_summary: `[preview] Завершено процессов: ${names.length * 2} (${names.join(", ")}), освобождено ~240.5 MB.`,
   };
+}
+
+let mockNvidiaStatus: NvidiaStatus = {
+  available: true,
+  driver_version: "566.36",
+  driver_branch: "r565_00",
+  status_message: "Профиль NVIDIA Base Profile загружен",
+  has_baseline: false,
+  baseline_created_at: null,
+  settings: [
+    {
+      id: "shader_cache_size",
+      title: "Shader Cache Size",
+      drs_id_hex: "0x00AC8497",
+      current_value: "driver_default",
+      current_label: "Driver Default",
+      raw_dword: null,
+      hint_ru:
+        "Увеличенный кэш (10 GB или Unlimited) снижает риск статтеров от повторной компиляции шейдеров в играх.",
+      options: [
+        { value: "driver_default", label: "Driver Default" },
+        { value: "10gb", label: "10 GB" },
+        { value: "unlimited", label: "Unlimited" },
+      ],
+    },
+    {
+      id: "power_management",
+      title: "Power Management Mode",
+      drs_id_hex: "0x1057EB71",
+      current_value: "normal",
+      current_label: "Normal",
+      raw_dword: 5,
+      hint_ru:
+        "Режим Prefer Maximum Performance удерживает повышенные частоты и потребление GPU на рабочем столе; игровой пресет оставляет Normal.",
+      options: [
+        { value: "normal", label: "Normal" },
+        { value: "prefer_max", label: "Prefer Max Performance" },
+      ],
+    },
+    {
+      id: "low_latency_mode",
+      title: "Low Latency Mode",
+      drs_id_hex: "0x007BA09E",
+      current_value: "off",
+      current_label: "Off",
+      raw_dword: 0,
+      hint_ru:
+        "Ограничивает очередь предварительно подготовленных кадров CPU (Off = приложение, On = 1 кадр). Не влияет на игры, где уже включён NVIDIA Reflex.",
+      options: [
+        { value: "off", label: "Off" },
+        { value: "on", label: "On" },
+      ],
+    },
+    {
+      id: "texture_filtering_quality",
+      title: "Texture Filtering - Quality",
+      drs_id_hex: "0x00CE2691",
+      current_value: "quality",
+      current_label: "Quality",
+      raw_dword: 0,
+      hint_ru:
+        "High Performance включает оптимизации трилинейной и анизотропной фильтрации для максимального FPS без заметной потери чёткости.",
+      options: [
+        { value: "quality", label: "Quality" },
+        { value: "performance", label: "Performance" },
+        { value: "high_performance", label: "High Performance" },
+      ],
+    },
+    {
+      id: "threaded_optimization",
+      title: "Threaded Optimization",
+      drs_id_hex: "0x20C1221E",
+      current_value: "auto",
+      current_label: "Auto",
+      raw_dword: 0,
+      hint_ru:
+        "Управление многопоточной обработкой драйвера (особенно актуально для OpenGL); Auto обычно оптимально для большинства игр.",
+      options: [
+        { value: "auto", label: "Auto" },
+        { value: "on", label: "On" },
+        { value: "off", label: "Off" },
+      ],
+    },
+  ],
+};
+
+export async function getNvidiaStatus(): Promise<NvidiaStatus> {
+  if (isTauriRuntime()) {
+    return invoke<NvidiaStatus>("get_nvidia_status");
+  }
+  return {
+    ...mockNvidiaStatus,
+    settings: mockNvidiaStatus.settings.map((s) => ({
+      ...s,
+      options: s.options.map((o) => ({ ...o })),
+    })),
+  };
+}
+
+export async function applyNvidiaSetting(
+  settingId: string,
+  value: string
+): Promise<NvidiaActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<NvidiaActionResult>("apply_nvidia_setting", {
+      settingId,
+      value,
+    });
+  }
+  mockNvidiaStatus = {
+    ...mockNvidiaStatus,
+    has_baseline: true,
+    baseline_created_at:
+      mockNvidiaStatus.baseline_created_at ?? new Date().toISOString(),
+    settings: mockNvidiaStatus.settings.map((s) => {
+      if (s.id !== settingId) return s;
+      const opt = s.options.find((o) => o.value === value);
+      return {
+        ...s,
+        current_value: value,
+        current_label: opt?.label ?? value,
+      };
+    }),
+  };
+  return {
+    success: true,
+    warning: false,
+    nvapi_status: 0,
+    message_ru: `[preview] Настройка '${settingId}' установлена: ${value}`,
+    status: await getNvidiaStatus(),
+  };
+}
+
+export async function applyNvidiaGamingPreset(): Promise<NvidiaActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<NvidiaActionResult>("apply_nvidia_gaming_preset");
+  }
+  const preset: Record<string, string> = {
+    shader_cache_size: "10gb",
+    texture_filtering_quality: "high_performance",
+    low_latency_mode: "on",
+    threaded_optimization: "auto",
+  };
+  for (const [id, val] of Object.entries(preset)) {
+    await applyNvidiaSetting(id, val);
+  }
+  return {
+    success: true,
+    warning: false,
+    nvapi_status: 0,
+    message_ru: "[preview] Применён игровой пресет NVIDIA.",
+    status: await getNvidiaStatus(),
+  };
+}
+
+export async function restoreNvidiaBaseline(): Promise<NvidiaActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<NvidiaActionResult>("restore_nvidia_baseline");
+  }
+  const defaults: Record<string, string> = {
+    shader_cache_size: "driver_default",
+    power_management: "normal",
+    low_latency_mode: "off",
+    texture_filtering_quality: "quality",
+    threaded_optimization: "auto",
+  };
+  for (const [id, val] of Object.entries(defaults)) {
+    await applyNvidiaSetting(id, val);
+  }
+  return {
+    success: true,
+    warning: false,
+    nvapi_status: 0,
+    message_ru: "[preview] Настройки NVIDIA восстановлены к исходным.",
+    status: await getNvidiaStatus(),
+  };
+}
+
+const mockAppPowerByExe: Record<string, NvidiaAppPowerMode> = {
+  "cs2.exe": {
+    exe_name: "cs2.exe",
+    profile_found: true,
+    profile_name: "Counter-strike 2",
+    mode: "inherited",
+    mode_label: "Как в глобальных",
+    raw_dword: null,
+    inherited_dword: 5,
+    available: true,
+    status_message: "Профиль игры найден в NVAPI DRS",
+  },
+  "rustclient.exe": {
+    exe_name: "RustClient.exe",
+    profile_found: true,
+    profile_name: "RUST",
+    mode: "inherited",
+    mode_label: "Как в глобальных",
+    raw_dword: null,
+    inherited_dword: 5,
+    available: true,
+    status_message: "Профиль игры найден в NVAPI DRS",
+  },
+};
+
+export async function getNvidiaAppPowerMode(
+  exeName: string
+): Promise<NvidiaAppPowerMode> {
+  if (isTauriRuntime()) {
+    return invoke<NvidiaAppPowerMode>("get_nvidia_app_power_mode", {
+      exeName,
+    });
+  }
+  const clean = exeName.trim() || "cs2.exe";
+  const key = clean.toLowerCase();
+  const existing = mockAppPowerByExe[key];
+  if (existing) {
+    return { ...existing };
+  }
+  return {
+    exe_name: clean,
+    profile_found: false,
+    profile_name: null,
+    mode: "inherited",
+    mode_label: "Как в глобальных",
+    raw_dword: null,
+    inherited_dword: 5,
+    available: true,
+    status_message:
+      "Отдельный профиль не найден — при сохранении будет создан пользовательский профиль",
+  };
+}
+
+export async function setNvidiaAppPowerMode(
+  exeName: string,
+  mode: string
+): Promise<NvidiaAppPowerActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<NvidiaAppPowerActionResult>("set_nvidia_app_power_mode", {
+      exeName,
+      mode,
+    });
+  }
+  const clean = exeName.trim() || "cs2.exe";
+  const key = clean.toLowerCase();
+  const label =
+    mode === "prefer_max"
+      ? "Prefer Maximum Performance"
+      : mode === "normal"
+        ? "Normal"
+        : "Как в глобальных";
+  const raw = mode === "prefer_max" ? 1 : mode === "normal" ? 5 : null;
+  const updated: NvidiaAppPowerMode = {
+    exe_name: clean,
+    profile_found: mode !== "inherited" || Boolean(mockAppPowerByExe[key]?.profile_found),
+    profile_name:
+      mockAppPowerByExe[key]?.profile_name ??
+      (mode !== "inherited" ? `ForceOpti · ${clean}` : null),
+    mode,
+    mode_label: label,
+    raw_dword: raw,
+    inherited_dword: 5,
+    available: true,
+    status_message: "Профиль игры найден в NVAPI DRS",
+  };
+  mockAppPowerByExe[key] = updated;
+  return {
+    success: true,
+    warning: false,
+    nvapi_status: 0,
+    message_ru: `[preview] Профиль ${clean}: Power Management -> ${label}`,
+    app_mode: { ...updated },
+    status: await getNvidiaStatus(),
+  };
+}
+
+export async function pickGameExecutable(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>("pick_game_executable");
+  }
+  return null;
 }

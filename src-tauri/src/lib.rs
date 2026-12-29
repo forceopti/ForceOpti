@@ -4,6 +4,7 @@ mod cleaner;
 mod diagnostics;
 mod hardware;
 mod models;
+mod nvidia;
 mod power_plan;
 mod powershell;
 mod system;
@@ -14,8 +15,9 @@ use tauri::{AppHandle, State};
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
     AnalyzeProcessesResult, BackupPrefs, BackupStatus, CleanerMode, CommandResult, CpuTopology,
-    HardwareSpecs, KillProcessesResult, PowerPlanGoal, PowerPlanState, RestorePointResult,
-    SystemDiagnostics, SystemStats, TweakWithStatus, UiPrefs,
+    HardwareSpecs, KillProcessesResult, NvidiaActionResult, NvidiaAppPowerActionResult,
+    NvidiaAppPowerMode, NvidiaStatus, PowerPlanGoal,
+    PowerPlanState, RestorePointResult, SystemDiagnostics, SystemStats, TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -91,6 +93,69 @@ fn get_backup_prefs() -> BackupPrefs {
 #[tauri::command]
 fn save_backup_prefs(prefs: BackupPrefs) -> Result<(), String> {
     backup::save_backup_prefs(&prefs)
+}
+
+#[tauri::command]
+async fn get_nvidia_status() -> Result<NvidiaStatus, String> {
+    tauri::async_runtime::spawn_blocking(nvidia::get_nvidia_status)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_nvidia_status: {err}"))
+}
+
+#[tauri::command]
+async fn apply_nvidia_setting(
+    setting_id: String,
+    value: String,
+) -> Result<NvidiaActionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || nvidia::apply_nvidia_setting(&setting_id, &value))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи apply_nvidia_setting: {err}"))
+}
+
+#[tauri::command]
+async fn apply_nvidia_gaming_preset() -> Result<NvidiaActionResult, String> {
+    tauri::async_runtime::spawn_blocking(nvidia::apply_nvidia_gaming_preset)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи apply_nvidia_gaming_preset: {err}"))
+}
+
+#[tauri::command]
+async fn restore_nvidia_baseline() -> Result<NvidiaActionResult, String> {
+    tauri::async_runtime::spawn_blocking(nvidia::restore_nvidia_baseline)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи restore_nvidia_baseline: {err}"))
+}
+
+#[tauri::command]
+async fn get_nvidia_app_power_mode(exe_name: String) -> Result<NvidiaAppPowerMode, String> {
+    tauri::async_runtime::spawn_blocking(move || nvidia::get_nvidia_app_power_mode(&exe_name))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_nvidia_app_power_mode: {err}"))
+}
+
+#[tauri::command]
+async fn set_nvidia_app_power_mode(
+    exe_name: String,
+    mode: String,
+) -> Result<NvidiaAppPowerActionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || nvidia::set_nvidia_app_power_mode(&exe_name, &mode))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи set_nvidia_app_power_mode: {err}"))
+}
+
+#[tauri::command]
+async fn pick_game_executable(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    let owner_hwnd = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let owner_hwnd: Option<isize> = {
+        let _ = window;
+        None
+    };
+
+    tauri::async_runtime::spawn_blocking(move || nvidia::pick_game_executable(owner_hwnd))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи pick_game_executable: {err}"))?
 }
 
 #[tauri::command]
@@ -248,6 +313,13 @@ pub fn run() {
             open_system_restore,
             get_backup_prefs,
             save_backup_prefs,
+            get_nvidia_status,
+            apply_nvidia_setting,
+            apply_nvidia_gaming_preset,
+            restore_nvidia_baseline,
+            get_nvidia_app_power_mode,
+            set_nvidia_app_power_mode,
+            pick_game_executable,
             restart_as_admin,
             rescan_system,
             refresh_baseline,
