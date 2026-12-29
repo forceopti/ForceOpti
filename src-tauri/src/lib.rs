@@ -15,9 +15,9 @@ use tauri::{AppHandle, State};
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
     AnalyzeProcessesResult, BackupPrefs, BackupStatus, CleanerMode, CommandResult, CpuTopology,
-    HardwareSpecs, KillProcessesResult, NvidiaActionResult, NvidiaAppPowerActionResult,
-    NvidiaAppPowerMode, NvidiaStatus, PowerPlanGoal,
-    PowerPlanState, RestorePointResult, SystemDiagnostics, SystemStats, TweakWithStatus, UiPrefs,
+    HardwareSpecs, KillProcessTarget, KillProcessesResult, NvidiaActionResult,
+    NvidiaAppPowerActionResult, NvidiaAppPowerMode, NvidiaStatus, PowerPlanGoal, PowerPlanState,
+    RestorePointResult, SystemDiagnostics, SystemStats, TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -198,8 +198,10 @@ async fn analyze_processes(mode: CleanerMode) -> Result<AnalyzeProcessesResult, 
 }
 
 #[tauri::command]
-async fn kill_selected_processes(names: Vec<String>) -> Result<KillProcessesResult, String> {
-    tauri::async_runtime::spawn_blocking(move || cleaner::kill_selected_processes(names))
+async fn kill_selected_processes(
+    targets: Vec<KillProcessTarget>,
+) -> Result<KillProcessesResult, String> {
+    tauri::async_runtime::spawn_blocking(move || cleaner::kill_selected_processes(targets))
         .await
         .map_err(|err| format!("Ошибка фоновой задачи kill_selected_processes: {err}"))
 }

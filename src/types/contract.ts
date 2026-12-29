@@ -116,6 +116,11 @@ export interface AiConnectionTestResult {
   resolved_model?: string | null;
 }
 
+export interface KillProcessTarget {
+  pid: number;
+  name: string;
+}
+
 export interface KillProcessesResult {
   killed_names: string[];
   killed_pids_count: number;

@@ -12,6 +12,7 @@ import type {
   CommandResult,
   CpuTopology,
   HardwareSpecs,
+  KillProcessTarget,
   KillProcessesResult,
   NvidiaActionResult,
   NvidiaAppPowerActionResult,
@@ -902,19 +903,20 @@ export async function analyzeProcesses(
 }
 
 export async function killSelectedProcesses(
-  names: string[]
+  targets: KillProcessTarget[]
 ): Promise<KillProcessesResult> {
   if (isTauriRuntime()) {
-    return invoke<KillProcessesResult>("kill_selected_processes", { names });
+    return invoke<KillProcessesResult>("kill_selected_processes", { targets });
   }
+  const uniqueNames = Array.from(new Set(targets.map((t) => t.name)));
   return {
-    killed_names: names,
-    killed_pids_count: names.length * 2,
+    killed_names: uniqueNames,
+    killed_pids_count: targets.length,
     skipped_whitelisted: [],
     failed_names: [],
     freed_mb: 240.5,
     freed_label: "240.5 MB",
-    log_summary: `[preview] Завершено процессов: ${names.length * 2} (${names.join(", ")}), освобождено ~240.5 MB.`,
+    log_summary: `[preview] Завершено процессов: ${targets.length} (${uniqueNames.join(", ")}), освобождено ~240.5 MB.`,
   };
 }
 

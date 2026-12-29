@@ -138,6 +138,12 @@ pub struct AiConnectionTestResult {
     pub resolved_model: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KillProcessTarget {
+    pub pid: u32,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KillProcessesResult {
     pub killed_names: Vec<String>,

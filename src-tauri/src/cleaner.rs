@@ -9,7 +9,7 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use crate::baseline::app_data_dir;
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiProviderPreset, AnalyzeProcessesResult, CleanerMode,
-    CleanerVerdict, KillProcessesResult, ProcessRecommendation,
+    CleanerVerdict, KillProcessTarget, KillProcessesResult, ProcessRecommendation,
 };
 
 const MIN_MEMORY_MB: f32 = 5.0;
@@ -118,6 +118,7 @@ pub fn is_whitelisted_process(name: &str, pid: Option<u32>, self_pid: u32) -> bo
     CRITICAL_WHITELIST.contains(&normalized.as_str())
 }
 
+#[cfg(test)]
 pub fn filter_kill_candidates(names: &[String], self_pid: u32) -> (Vec<String>, Vec<String>) {
     let mut allowed = Vec::new();
     let mut skipped = Vec::new();
@@ -207,6 +208,9 @@ fn is_forceopti_webview2_entry(entry: &ProcessEntry) -> bool {
     if normalize_process_name(&entry.name) != "msedgewebview2" {
         return false;
     }
+    if entry.cmd_line.trim().is_empty() {
+        return true;
+    }
     let cmd_lower = entry.cmd_line.to_lowercase();
     let path_lower = entry.exe_path.to_lowercase();
     cmd_lower.contains("com.forceopti.app")
@@ -289,6 +293,7 @@ fn build_process_groups(entries: &[ProcessEntry], self_pid: u32) -> Vec<ProcessG
     groups
 }
 
+#[cfg(test)]
 fn select_kill_targets(
     entries: &[ProcessEntry],
     allowed_norms: &HashSet<String>,
@@ -311,6 +316,56 @@ fn select_kill_targets(
     }
 
     targets
+}
+
+fn select_kill_targets_by_pid(
+    entries: &[ProcessEntry],
+    requested: &[KillProcessTarget],
+    self_pid: u32,
+) -> (Vec<(u32, String, u64)>, Vec<String>) {
+    let protected_pids = collect_protected_pids(entries, self_pid);
+    let mut entry_by_pid: HashMap<u32, &ProcessEntry> = HashMap::with_capacity(entries.len());
+    for entry in entries {
+        entry_by_pid.insert(entry.pid, entry);
+    }
+
+    let mut targets = Vec::new();
+    let mut skipped_whitelisted = Vec::new();
+    let mut seen_skipped: HashSet<String> = HashSet::new();
+    let mut seen_pids: HashSet<u32> = HashSet::new();
+
+    for req in requested {
+        let req_name = req.name.trim();
+        if req_name.is_empty() {
+            continue;
+        }
+        if is_whitelisted_process(req_name, Some(req.pid), self_pid) {
+            let norm = normalize_process_name(req_name);
+            if seen_skipped.insert(norm) {
+                skipped_whitelisted.push(req_name.to_string());
+            }
+            continue;
+        }
+        if protected_pids.contains(&req.pid) || !seen_pids.insert(req.pid) {
+            continue;
+        }
+        let Some(entry) = entry_by_pid.get(&req.pid) else {
+            continue;
+        };
+        if is_whitelisted_process(&entry.name, Some(entry.pid), self_pid) {
+            let norm = normalize_process_name(&entry.name);
+            if seen_skipped.insert(norm) {
+                skipped_whitelisted.push(entry.name.clone());
+            }
+            continue;
+        }
+        if normalize_process_name(&entry.name) != normalize_process_name(req_name) {
+            continue;
+        }
+        targets.push((entry.pid, entry.name.clone(), entry.memory_bytes));
+    }
+
+    (targets, skipped_whitelisted)
 }
 
 fn collect_process_groups() -> Vec<ProcessGroup> {
@@ -1360,18 +1415,17 @@ pub async fn fetch_provider_models(
     Ok(filter_and_sort_models(ids, only_free))
 }
 
-pub fn kill_selected_processes(names: Vec<String>) -> KillProcessesResult {
+pub fn kill_selected_processes(requested_targets: Vec<KillProcessTarget>) -> KillProcessesResult {
     let self_pid = std::process::id();
-    let (allowed_norms, skipped_whitelisted) = filter_kill_candidates(&names, self_pid);
 
     let mut sys = System::new();
     sys.refresh_memory();
     let used_before = sys.used_memory();
     refresh_processes_with_metadata(&mut sys);
 
-    let allowed_set: HashSet<String> = allowed_norms.iter().cloned().collect();
     let initial_entries = snapshot_processes(&sys);
-    let targets = select_kill_targets(&initial_entries, &allowed_set, self_pid);
+    let (targets, skipped_whitelisted) =
+        select_kill_targets_by_pid(&initial_entries, &requested_targets, self_pid);
 
     // Recompute protected PIDs right before issuing kill() by concrete PID.
     refresh_processes_with_metadata(&mut sys);
@@ -1448,7 +1502,7 @@ pub fn kill_selected_processes(names: Vec<String>) -> KillProcessesResult {
         }
     } else if !skipped_whitelisted.is_empty() {
         format!(
-            "Заблокировано WhiteList: {}. Активных целей не завершено.",
+            "Заблокировано whitelist: {}. Активных целей не завершено.",
             skipped_whitelisted.join(", ")
         )
     } else if !failed_names.is_empty() {
@@ -1937,5 +1991,89 @@ mod tests {
         let targets = select_kill_targets(&entries, &allowed, self_pid);
         let target_pids: Vec<u32> = targets.into_iter().map(|(pid, _, _)| pid).collect();
         assert_eq!(target_pids, vec![3010, 3020]);
+    }
+
+    #[test]
+    fn empty_cmdline_webview2_is_protected_and_kill_targets_match_pid_and_name() {
+        use super::select_kill_targets_by_pid;
+        use crate::models::KillProcessTarget;
+
+        let self_pid = 1000;
+        let entries = vec![
+            make_entry(1000, Some(500), "ForceOpti.exe", 80, "ForceOpti.exe", ""),
+            // Sandboxed msedgewebview2.exe with unreadable/empty cmd_line must be protected conservatively
+            make_entry(2100, Some(8888), "msedgewebview2.exe", 95, "   ", ""),
+            // Child of that sandboxed msedgewebview2.exe is also protected
+            make_entry(2101, Some(2100), "msedgewebview2.exe", 40, "--type=renderer", ""),
+            // Foreign msedgewebview2.exe with readable non-ForceOpti cmd_line
+            make_entry(
+                3100,
+                Some(900),
+                "msedgewebview2.exe",
+                50,
+                "--user-data-dir=C:\\Users\\User\\AppData\\Local\\Widgets\\EBWebView",
+                "",
+            ),
+            // Newly spawned Discord instance not included in scanned PIDs
+            make_entry(4200, Some(900), "Discord.exe", 120, "Discord.exe", ""),
+            // Scanned Discord instance
+            make_entry(4201, Some(900), "Discord.exe", 110, "Discord.exe", ""),
+            // Reused PID now belonging to a different process name
+            make_entry(4300, Some(900), "obs64.exe", 150, "obs64.exe", ""),
+        ];
+
+        let protected = collect_protected_pids(&entries, self_pid);
+        assert!(
+            protected.contains(&2100),
+            "msedgewebview2.exe with empty cmd_line must be protected"
+        );
+        assert!(
+            protected.contains(&2101),
+            "descendant of empty-cmdline msedgewebview2.exe must be protected"
+        );
+        assert!(
+            !protected.contains(&3100),
+            "foreign msedgewebview2.exe with explicit non-ForceOpti cmd_line remains selectable"
+        );
+
+        let groups = build_process_groups(&entries, self_pid);
+        let webview_group = groups
+            .iter()
+            .find(|g| g.name.eq_ignore_ascii_case("msedgewebview2.exe"))
+            .expect("foreign webview2 group exists");
+        assert_eq!(webview_group.pids, vec![3100]);
+
+        let requested = vec![
+            // Protected empty-cmdline webview2 must be skipped
+            KillProcessTarget {
+                pid: 2100,
+                name: "msedgewebview2.exe".to_string(),
+            },
+            // Foreign readable webview2 is allowed
+            KillProcessTarget {
+                pid: 3100,
+                name: "msedgewebview2.exe".to_string(),
+            },
+            // Only scanned PID 4201 of Discord.exe is requested (PID 4200 must not be touched)
+            KillProcessTarget {
+                pid: 4201,
+                name: "Discord.exe".to_string(),
+            },
+            // Mismatched PID + name (PID 4300 is obs64.exe, not Discord.exe) must be skipped
+            KillProcessTarget {
+                pid: 4300,
+                name: "Discord.exe".to_string(),
+            },
+            // Whitelisted process must be blocked
+            KillProcessTarget {
+                pid: 5000,
+                name: "svchost.exe".to_string(),
+            },
+        ];
+
+        let (selected, skipped) = select_kill_targets_by_pid(&entries, &requested, self_pid);
+        let selected_pids: Vec<u32> = selected.into_iter().map(|(pid, _, _)| pid).collect();
+        assert_eq!(selected_pids, vec![3100, 4201]);
+        assert_eq!(skipped, vec!["svchost.exe".to_string()]);
     }
 }

@@ -89,10 +89,10 @@ export function Titlebar({
   };
 
   return (
-    <header className="fo-surface-bar h-14 shrink-0 bg-surface-low px-3.5 flex items-center select-none overflow-hidden">
+    <header className="fo-surface-bar h-14 shrink-0 bg-surface-low px-3 flex items-center gap-1 select-none overflow-hidden">
       <div
         data-tauri-drag-region
-        className="flex items-center gap-2 pr-2 h-full shrink-0"
+        className="flex items-center gap-2 pr-1.5 h-full shrink-0"
       >
         <img
           src={forceoptiLogo}
@@ -111,7 +111,7 @@ export function Titlebar({
         ) : null}
       </div>
 
-      <div data-tauri-drag-region className="flex-1 min-w-[8px] h-full" />
+      <div data-tauri-drag-region className="flex-1 min-w-[4px] h-full" />
 
       <nav
         role="tablist"
@@ -128,7 +128,7 @@ export function Titlebar({
               aria-selected={isActive}
               onClick={() => onSelectTab(id)}
               className={[
-                "h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center transition-colors duration-150",
+                "h-8 px-2.5 xl:px-3 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center transition-colors duration-150",
                 isActive
                   ? "bg-primary-container text-on-primary-container"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-high/60",
@@ -140,9 +140,9 @@ export function Titlebar({
         })}
       </nav>
 
-      <div data-tauri-drag-region className="flex-1 min-w-[8px] h-full" />
+      <div data-tauri-drag-region className="flex-1 min-w-[4px] h-full" />
 
-      <div className="flex items-center gap-1.5 h-full shrink-0">
+      <div className="flex items-center gap-1 xl:gap-1.5 h-full shrink-0">
         {driftCount > 0 ? (
           <button
             type="button"
@@ -246,7 +246,7 @@ export function Titlebar({
           disabled={restoreBusy}
           title="Создать точку восстановления Windows"
           aria-label="Создать точку восстановления Windows"
-          className="h-7 px-2.5 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+          className="h-7 px-2 xl:px-2.5 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
         >
           {restoreBusy ? (
             <Loader2
@@ -261,7 +261,7 @@ export function Titlebar({
               className="text-on-surface-variant shrink-0"
             />
           )}
-          <span>Бэкап</span>
+          <span className="hidden min-[1140px]:inline">Бэкап</span>
         </button>
 
         <div className="flex items-center gap-0.5 pl-0.5 shrink-0">

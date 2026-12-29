@@ -73,6 +73,7 @@ import type {
   ConsoleLogLevel,
   CpuTopology,
   HardwareSpecs,
+  KillProcessTarget,
   KillProcessesResult,
   NavTab,
   NvidiaActionResult,
@@ -210,6 +211,13 @@ export default function App() {
   const previewMode = !isTauriRuntime();
   const pollInFlightRef = useRef(false);
   const presetRunningRef = useRef(false);
+  const busyTweakIdsRef = useRef<Set<string>>(new Set());
+  const restoreBusyRef = useRef(false);
+  const cleanerBusyRef = useRef(false);
+  const powerPlanBusyRef = useRef(false);
+  const nvidiaBusyRef = useRef(false);
+  const nvidiaAppBusyRef = useRef(false);
+  const nvidiaAppExeRef = useRef("cs2.exe");
   const mountedRef = useRef(true);
   const toastTimerRef = useRef<number | null>(null);
   const backupPrefsRef = useRef<BackupPrefs>(DEFAULT_BACKUP_PREFS);
@@ -219,6 +227,10 @@ export default function App() {
   useEffect(() => {
     backupPrefsRef.current = backupPrefs;
   }, [backupPrefs]);
+
+  useEffect(() => {
+    nvidiaAppExeRef.current = nvidiaAppExe;
+  }, [nvidiaAppExe]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -466,7 +478,31 @@ export default function App() {
           setNvidiaStatus(st);
         }
       })
-      .catch(() => {})
+      .catch((error) => {
+        const msg = toErrorMessage(error);
+        if (mountedRef.current) {
+          setNvidiaStatus({
+            available: false,
+            driver_version: null,
+            driver_branch: null,
+            status_message: msg,
+            has_baseline: false,
+            baseline_created_at: null,
+            settings: [],
+          });
+          appendLog(
+            "Чтение профиля NVIDIA DRS",
+            0,
+            {
+              success: false,
+              stdout: "",
+              stderr: msg,
+              executed_cmd: "get_nvidia_status",
+            },
+            "warn"
+          );
+        }
+      })
       .finally(() => {
         if (mountedRef.current) {
           setNvidiaLoading(false);
@@ -475,7 +511,7 @@ export default function App() {
     setNvidiaAppLoading(true);
     void getNvidiaAppPowerMode("cs2.exe")
       .then((appMode) => {
-        if (mountedRef.current) {
+        if (mountedRef.current && nvidiaAppExeRef.current === "cs2.exe") {
           setNvidiaAppPower(appMode);
         }
       })
@@ -622,12 +658,13 @@ export default function App() {
     async (tweak: TweakWithStatus) => {
       if (
         tweak.kind !== "toggle" ||
-        busyTweakIds.has(tweak.id) ||
+        busyTweakIdsRef.current.has(tweak.id) ||
         presetRunningRef.current
       ) {
         return;
       }
 
+      busyTweakIdsRef.current.add(tweak.id);
       setBusyTweakIds((prev) => {
         const next = new Set(prev);
         next.add(tweak.id);
@@ -669,6 +706,7 @@ export default function App() {
         showToast(false, `Ошибка команды: ${tweak.title}`);
       } finally {
         await loadTweaks();
+        busyTweakIdsRef.current.delete(tweak.id);
         if (mountedRef.current) {
           setBusyTweakIds((prev) => {
             const next = new Set(prev);
@@ -678,19 +716,20 @@ export default function App() {
         }
       }
     },
-    [appendLog, busyTweakIds, ensureAutoBackup, loadTweaks, showToast]
+    [appendLog, ensureAutoBackup, loadTweaks, showToast]
   );
 
   const handleRunActionTweak = useCallback(
     async (tweak: TweakWithStatus) => {
       if (
         tweak.kind !== "action" ||
-        busyTweakIds.has(tweak.id) ||
+        busyTweakIdsRef.current.has(tweak.id) ||
         presetRunningRef.current
       ) {
         return;
       }
 
+      busyTweakIdsRef.current.add(tweak.id);
       setBusyTweakIds((prev) => {
         const next = new Set(prev);
         next.add(tweak.id);
@@ -747,6 +786,7 @@ export default function App() {
         }
         showToast(false, `Ошибка команды: ${tweak.title}`);
       } finally {
+        busyTweakIdsRef.current.delete(tweak.id);
         if (mountedRef.current) {
           setBusyTweakIds((prev) => {
             const next = new Set(prev);
@@ -756,11 +796,11 @@ export default function App() {
         }
       }
     },
-    [appendLog, busyTweakIds, ensureAutoBackup, showToast]
+    [appendLog, ensureAutoBackup, showToast]
   );
 
   const handleApplySafePreset = useCallback(async () => {
-    if (presetRunningRef.current || busyTweakIds.size > 0) return;
+    if (presetRunningRef.current || busyTweakIdsRef.current.size > 0) return;
 
     const targets = tweaks.filter(
       (t) => t.kind === "toggle" && t.risk === "safe" && !t.enabled
@@ -776,6 +816,7 @@ export default function App() {
         if (!mountedRef.current) break;
         const tweak = targets[i];
         setPresetProgress({ mode: "safe", current: i + 1, total: targets.length });
+        busyTweakIdsRef.current.add(tweak.id);
         setBusyTweakIds((prev) => {
           const next = new Set(prev);
           next.add(tweak.id);
@@ -801,6 +842,7 @@ export default function App() {
             executed_cmd: tweak.apply_cmd,
           });
         } finally {
+          busyTweakIdsRef.current.delete(tweak.id);
           if (mountedRef.current) {
             setBusyTweakIds((prev) => {
               const next = new Set(prev);
@@ -824,10 +866,10 @@ export default function App() {
         setPresetProgress(null);
       }
     }
-  }, [appendLog, busyTweakIds.size, ensureAutoBackup, loadTweaks, showToast, tweaks]);
+  }, [appendLog, ensureAutoBackup, loadTweaks, showToast, tweaks]);
 
   const handleRevertAll = useCallback(async () => {
-    if (presetRunningRef.current || busyTweakIds.size > 0) return;
+    if (presetRunningRef.current || busyTweakIdsRef.current.size > 0) return;
 
     const targets = tweaks.filter(
       (t) => t.kind === "toggle" && t.enabled && t.applied_by_app
@@ -842,6 +884,7 @@ export default function App() {
         if (!mountedRef.current) break;
         const tweak = targets[i];
         setPresetProgress({ mode: "revert", current: i + 1, total: targets.length });
+        busyTweakIdsRef.current.add(tweak.id);
         setBusyTweakIds((prev) => {
           const next = new Set(prev);
           next.add(tweak.id);
@@ -867,6 +910,7 @@ export default function App() {
             executed_cmd: tweak.revert_cmd,
           });
         } finally {
+          busyTweakIdsRef.current.delete(tweak.id);
           if (mountedRef.current) {
             setBusyTweakIds((prev) => {
               const next = new Set(prev);
@@ -890,7 +934,7 @@ export default function App() {
         setPresetProgress(null);
       }
     }
-  }, [appendLog, busyTweakIds.size, ensureAutoBackup, loadTweaks, showToast, tweaks]);
+  }, [appendLog, loadTweaks, showToast, tweaks]);
 
   const handleRescanSystem = useCallback(async () => {
     if (tweaksLoading) return;
@@ -1042,7 +1086,8 @@ export default function App() {
   );
 
   const handleAnalyzeProcesses = useCallback(async () => {
-    if (cleanerAnalyzing || cleanerKilling) return;
+    if (cleanerBusyRef.current) return;
+    cleanerBusyRef.current = true;
     setCleanerAnalyzing(true);
     setCleanerError(null);
     const start = performance.now();
@@ -1086,11 +1131,12 @@ export default function App() {
         );
       }
     } finally {
+      cleanerBusyRef.current = false;
       if (mountedRef.current) {
         setCleanerAnalyzing(false);
       }
     }
-  }, [appendLog, cleanerAnalyzing, cleanerKilling, cleanerMode]);
+  }, [appendLog, cleanerMode]);
 
   const handleToggleProcessSelect = useCallback((name: string) => {
     setSelectedProcessNames((prev) => {
@@ -1117,11 +1163,29 @@ export default function App() {
 
   const handleKillSelectedProcesses =
     useCallback(async (): Promise<KillProcessesResult | null> => {
-      if (cleanerKilling || cleanerAnalyzing || selectedProcessNames.size === 0) {
+      if (
+        cleanerBusyRef.current ||
+        selectedProcessNames.size === 0 ||
+        !cleanerAnalysis
+      ) {
         return null;
       }
+
+      const targets: KillProcessTarget[] = [];
+      const selectedNamesList: string[] = [];
+      for (const rec of cleanerAnalysis.recommendations) {
+        if (!selectedProcessNames.has(rec.name)) continue;
+        selectedNamesList.push(rec.name);
+        for (const pid of rec.pids) {
+          targets.push({ pid, name: rec.name });
+        }
+      }
+      if (targets.length === 0) {
+        return null;
+      }
+
+      cleanerBusyRef.current = true;
       setCleanerKilling(true);
-      const targets = Array.from(selectedProcessNames);
       const start = performance.now();
 
       try {
@@ -1145,7 +1209,7 @@ export default function App() {
             stderr: hasFailed
               ? `Не удалось завершить: ${res.failed_names.join(", ")}. Часть процессов могла быть защищена системой или перезапущена родительским приложением.`
               : "",
-            executed_cmd: `kill_selected_processes(${targets.join(", ")})`,
+            executed_cmd: `kill_selected_processes(${selectedNamesList.join(", ")}, pids=${targets.length})`,
           },
           logLevel
         );
@@ -1174,19 +1238,19 @@ export default function App() {
           success: false,
           stdout: "",
           stderr: msg,
-          executed_cmd: `kill_selected_processes(${targets.join(", ")})`,
+          executed_cmd: `kill_selected_processes(${selectedNamesList.join(", ")}, pids=${targets.length})`,
         });
         showToast(false, "Ошибка завершения процессов");
         return null;
       } finally {
+        cleanerBusyRef.current = false;
         if (mountedRef.current) {
           setCleanerKilling(false);
         }
       }
     }, [
       appendLog,
-      cleanerAnalyzing,
-      cleanerKilling,
+      cleanerAnalysis,
       ensureAutoBackup,
       selectedProcessNames,
       showToast,
@@ -1217,7 +1281,8 @@ export default function App() {
   }, [appendLog, restartBusy, showToast, stats.is_admin]);
 
   const handleCreateRestorePoint = useCallback(async () => {
-    if (restoreBusy) return;
+    if (restoreBusyRef.current) return;
+    restoreBusyRef.current = true;
     setRestoreBusy(true);
 
     const label = formatRestoreLabel(new Date());
@@ -1271,11 +1336,12 @@ export default function App() {
       );
       showToast(false, "Не удалось создать точку восстановления");
     } finally {
+      restoreBusyRef.current = false;
       if (mountedRef.current) {
         setRestoreBusy(false);
       }
     }
-  }, [appendLog, refreshBackupStatus, restoreBusy, showToast]);
+  }, [appendLog, refreshBackupStatus, showToast]);
 
   const handleUpdateBackupPrefs = useCallback(
     (patch: Partial<BackupPrefs>) => {
@@ -1401,32 +1467,6 @@ export default function App() {
           setBackupStatusLoading(false);
         }
       });
-    setNvidiaLoading(true);
-    void getNvidiaStatus()
-      .then((st) => {
-        if (mountedRef.current) {
-          setNvidiaStatus(st);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (mountedRef.current) {
-          setNvidiaLoading(false);
-        }
-      });
-    setNvidiaAppLoading(true);
-    void getNvidiaAppPowerMode("cs2.exe")
-      .then((appMode) => {
-        if (mountedRef.current) {
-          setNvidiaAppPower(appMode);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (mountedRef.current) {
-          setNvidiaAppLoading(false);
-        }
-      });
     setDiagnosticsLoading(true);
     setDiagnosticsError(null);
     const start = performance.now();
@@ -1524,7 +1564,8 @@ export default function App() {
 
   const handleProposeOfflinePowerPlan = useCallback(
     async (goal: PowerPlanGoal) => {
-      if (powerPlanBusy) return;
+      if (powerPlanBusyRef.current) return;
+      powerPlanBusyRef.current = true;
       setPowerPlanBusy(true);
       setPowerPlanError(null);
       const start = performance.now();
@@ -1562,17 +1603,19 @@ export default function App() {
           });
         }
       } finally {
+        powerPlanBusyRef.current = false;
         if (mountedRef.current) {
           setPowerPlanBusy(false);
         }
       }
     },
-    [appendLog, powerPlanBusy]
+    [appendLog]
   );
 
   const handleProposePowerPlan = useCallback(
     async (goal: PowerPlanGoal, comment: string) => {
-      if (powerPlanBusy) return;
+      if (powerPlanBusyRef.current) return;
+      powerPlanBusyRef.current = true;
       setPowerPlanBusy(true);
       setPowerPlanError(null);
       const start = performance.now();
@@ -1610,17 +1653,19 @@ export default function App() {
           });
         }
       } finally {
+        powerPlanBusyRef.current = false;
         if (mountedRef.current) {
           setPowerPlanBusy(false);
         }
       }
     },
-    [appendLog, powerPlanBusy]
+    [appendLog]
   );
 
   const handleApplyPowerPlan = useCallback(
     async (proposal: AiPowerPlanProposal) => {
-      if (powerPlanBusy) return;
+      if (powerPlanBusyRef.current) return;
+      powerPlanBusyRef.current = true;
       setPowerPlanBusy(true);
       setPowerPlanError(null);
       const start = performance.now();
@@ -1652,16 +1697,18 @@ export default function App() {
           });
         }
       } finally {
+        powerPlanBusyRef.current = false;
         if (mountedRef.current) {
           setPowerPlanBusy(false);
         }
       }
     },
-    [appendLog, powerPlanBusy, showToast]
+    [appendLog, showToast]
   );
 
   const handleRevertPowerPlan = useCallback(async () => {
-    if (powerPlanBusy) return;
+    if (powerPlanBusyRef.current) return;
+    powerPlanBusyRef.current = true;
     setPowerPlanBusy(true);
     setPowerPlanError(null);
     const start = performance.now();
@@ -1689,26 +1736,31 @@ export default function App() {
         });
       }
     } finally {
+      powerPlanBusyRef.current = false;
       if (mountedRef.current) {
         setPowerPlanBusy(false);
       }
     }
-  }, [appendLog, powerPlanBusy, showToast]);
+  }, [appendLog, showToast]);
 
   const handleRefreshNvidia = useCallback(async () => {
-    if (nvidiaLoading || nvidiaBusy) return;
+    if (nvidiaBusyRef.current || nvidiaLoading) return;
+    nvidiaBusyRef.current = true;
     setNvidiaLoading(true);
     setNvidiaAppLoading(true);
+    const requestedExe = nvidiaAppExeRef.current;
     const start = performance.now();
     try {
       const [st, appMode] = await Promise.all([
         getNvidiaStatus(),
-        getNvidiaAppPowerMode(nvidiaAppExe),
+        getNvidiaAppPowerMode(requestedExe),
       ]);
       const durationMs = performance.now() - start;
       if (mountedRef.current) {
         setNvidiaStatus(st);
-        setNvidiaAppPower(appMode);
+        if (nvidiaAppExeRef.current === requestedExe) {
+          setNvidiaAppPower(appMode);
+        }
         appendLog(
           "Чтение профиля NVIDIA DRS",
           durationMs,
@@ -1737,12 +1789,13 @@ export default function App() {
         "warn"
       );
     } finally {
+      nvidiaBusyRef.current = false;
       if (mountedRef.current) {
         setNvidiaLoading(false);
         setNvidiaAppLoading(false);
       }
     }
-  }, [appendLog, nvidiaAppExe, nvidiaBusy, nvidiaLoading]);
+  }, [appendLog, nvidiaLoading]);
 
   const runNvidiaMutation = useCallback(
     async (
@@ -1750,8 +1803,9 @@ export default function App() {
       busyKey: string,
       executedCmd: string,
       fn: () => Promise<NvidiaActionResult>
-    ) => {
-      if (nvidiaBusy || nvidiaLoading) return;
+    ): Promise<boolean> => {
+      if (nvidiaBusyRef.current || nvidiaLoading) return false;
+      nvidiaBusyRef.current = true;
       setNvidiaBusy(true);
       setNvidiaBusySettingId(busyKey);
       const start = performance.now();
@@ -1780,6 +1834,7 @@ export default function App() {
           res.success && !res.warning ? "ok" : "warn"
         );
         showToast(res.success, res.message_ru);
+        return res.success;
       } catch (error) {
         const durationMs = performance.now() - start;
         const msg = toErrorMessage(error);
@@ -1795,14 +1850,16 @@ export default function App() {
           "warn"
         );
         showToast(false, msg);
+        return false;
       } finally {
+        nvidiaBusyRef.current = false;
         if (mountedRef.current) {
           setNvidiaBusy(false);
           setNvidiaBusySettingId(null);
         }
       }
     },
-    [appendLog, nvidiaBusy, nvidiaLoading, showToast]
+    [appendLog, nvidiaLoading, showToast]
   );
 
   const handleApplyNvidiaSetting = useCallback(
@@ -1820,15 +1877,19 @@ export default function App() {
   const handleSelectNvidiaAppExe = useCallback(
     async (exeName: string) => {
       const clean = exeName.trim();
-      if (!clean || nvidiaAppLoading || nvidiaAppBusy) return;
+      if (!clean || nvidiaAppBusyRef.current) return;
+      nvidiaAppBusyRef.current = true;
+      nvidiaAppExeRef.current = clean;
       setNvidiaAppExe(clean);
       setNvidiaAppLoading(true);
       const start = performance.now();
       try {
         const appMode = await getNvidiaAppPowerMode(clean);
         const durationMs = performance.now() - start;
-        if (mountedRef.current) {
-          setNvidiaAppExe(appMode.exe_name || clean);
+        if (mountedRef.current && nvidiaAppExeRef.current === clean) {
+          const resolvedExe = appMode.exe_name || clean;
+          nvidiaAppExeRef.current = resolvedExe;
+          setNvidiaAppExe(resolvedExe);
           setNvidiaAppPower(appMode);
           appendLog(
             `Профиль игры NVIDIA: ${clean}`,
@@ -1858,12 +1919,13 @@ export default function App() {
           "warn"
         );
       } finally {
+        nvidiaAppBusyRef.current = false;
         if (mountedRef.current) {
           setNvidiaAppLoading(false);
         }
       }
     },
-    [appendLog, nvidiaAppBusy, nvidiaAppLoading]
+    [appendLog]
   );
 
   const handlePickNvidiaGameExe = useCallback(async (): Promise<
@@ -1891,14 +1953,20 @@ export default function App() {
 
   const handleSetNvidiaAppPowerMode = useCallback(
     async (exeName: string, mode: string) => {
-      if (nvidiaAppBusy || nvidiaAppLoading || nvidiaBusy) return;
+      if (nvidiaAppBusyRef.current || nvidiaBusyRef.current) return;
+      nvidiaAppBusyRef.current = true;
       setNvidiaAppBusy(true);
       const start = performance.now();
       try {
         const res = await setNvidiaAppPowerMode(exeName, mode);
         const durationMs = performance.now() - start;
         if (mountedRef.current) {
-          setNvidiaAppPower(res.app_mode);
+          if (
+            nvidiaAppExeRef.current.toLowerCase() ===
+            (res.app_mode.exe_name || exeName).toLowerCase()
+          ) {
+            setNvidiaAppPower(res.app_mode);
+          }
           setNvidiaStatus(res.status);
         }
         const alreadyHasCode =
@@ -1936,43 +2004,56 @@ export default function App() {
         );
         showToast(false, msg);
       } finally {
+        nvidiaAppBusyRef.current = false;
         if (mountedRef.current) {
           setNvidiaAppBusy(false);
         }
       }
     },
-    [appendLog, nvidiaAppBusy, nvidiaAppLoading, nvidiaBusy, showToast]
+    [appendLog, showToast]
   );
 
   const handleApplyNvidiaPreset = useCallback(() => {
+    const requestedExe = nvidiaAppExeRef.current;
     void runNvidiaMutation(
       "NVIDIA DRS: Игровой пресет",
       "__preset__",
       "apply_nvidia_gaming_preset",
       applyNvidiaGamingPreset
-    ).then(() =>
-      getNvidiaAppPowerMode(nvidiaAppExe)
+    ).then((ok) => {
+      if (!ok || !mountedRef.current || nvidiaAppExeRef.current !== requestedExe) {
+        return;
+      }
+      void getNvidiaAppPowerMode(requestedExe)
         .then((appMode) => {
-          if (mountedRef.current) setNvidiaAppPower(appMode);
+          if (mountedRef.current && nvidiaAppExeRef.current === requestedExe) {
+            setNvidiaAppPower(appMode);
+          }
         })
-        .catch(() => {})
-    );
-  }, [nvidiaAppExe, runNvidiaMutation]);
+        .catch(() => {});
+    });
+  }, [runNvidiaMutation]);
 
   const handleRestoreNvidiaBaseline = useCallback(() => {
+    const requestedExe = nvidiaAppExeRef.current;
     void runNvidiaMutation(
       "NVIDIA DRS: Откат к исходным",
       "__restore__",
       "restore_nvidia_baseline",
       restoreNvidiaBaseline
-    ).then(() =>
-      getNvidiaAppPowerMode(nvidiaAppExe)
+    ).then((ok) => {
+      if (!ok || !mountedRef.current || nvidiaAppExeRef.current !== requestedExe) {
+        return;
+      }
+      void getNvidiaAppPowerMode(requestedExe)
         .then((appMode) => {
-          if (mountedRef.current) setNvidiaAppPower(appMode);
+          if (mountedRef.current && nvidiaAppExeRef.current === requestedExe) {
+            setNvidiaAppPower(appMode);
+          }
         })
-        .catch(() => {})
-    );
-  }, [nvidiaAppExe, runNvidiaMutation]);
+        .catch(() => {});
+    });
+  }, [runNvidiaMutation]);
 
   const toggleTweaks = tweaks.filter((t) => t.kind === "toggle");
   const driftCount = toggleTweaks.filter(
