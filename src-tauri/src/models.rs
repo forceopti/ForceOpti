@@ -355,3 +355,65 @@ pub struct SystemDiagnostics {
     pub na_count: usize,
     pub items: Vec<DiagnosticItem>,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RestorePointOutcome {
+    Created,
+    WarnNoAdmin,
+    WarnRateLimited,
+    WarnDisabled,
+    WarnFailed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestorePointResult {
+    pub success: bool,
+    pub warning: bool,
+    pub outcome: RestorePointOutcome,
+    pub message_ru: String,
+    pub stdout: String,
+    pub stderr: String,
+    pub executed_cmd: String,
+    pub created_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupServiceState {
+    Available,
+    Disabled,
+    NoAdmin,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackupStatus {
+    pub service_state: BackupServiceState,
+    pub service_label_ru: String,
+    pub service_detail_ru: String,
+    pub last_restore_point_at: Option<String>,
+    pub last_restore_point_description: Option<String>,
+    pub restore_points_count: usize,
+    pub checked_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackupPrefs {
+    #[serde(default = "default_true")]
+    pub auto_backup_before_first_tweak: bool,
+    #[serde(default = "default_true")]
+    pub auto_backup_before_first_cleanup: bool,
+    #[serde(default)]
+    pub last_auto_backup_at: Option<String>,
+}
+
+impl Default for BackupPrefs {
+    fn default() -> Self {
+        Self {
+            auto_backup_before_first_tweak: true,
+            auto_backup_before_first_cleanup: true,
+            last_auto_backup_at: None,
+        }
+    }
+}

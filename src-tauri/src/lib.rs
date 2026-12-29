@@ -1,3 +1,4 @@
+mod backup;
 mod baseline;
 mod cleaner;
 mod diagnostics;
@@ -12,9 +13,9 @@ use tauri::{AppHandle, State};
 
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
-    AnalyzeProcessesResult, CleanerMode, CommandResult, CpuTopology, HardwareSpecs,
-    KillProcessesResult, PowerPlanGoal, PowerPlanState, SystemDiagnostics, SystemStats,
-    TweakWithStatus, UiPrefs,
+    AnalyzeProcessesResult, BackupPrefs, BackupStatus, CleanerMode, CommandResult, CpuTopology,
+    HardwareSpecs, KillProcessesResult, PowerPlanGoal, PowerPlanState, RestorePointResult,
+    SystemDiagnostics, SystemStats, TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -59,14 +60,37 @@ async fn revert_tweak(id: String) -> CommandResult {
 #[tauri::command]
 async fn create_restore_point(
     state: State<'_, AppState>,
-    label: String,
-) -> Result<CommandResult, String> {
+    description: String,
+) -> Result<RestorePointResult, String> {
     let is_admin = state.is_admin;
     tauri::async_runtime::spawn_blocking(move || {
-        system::create_system_restore_point(is_admin, &label)
+        backup::create_restore_point(is_admin, &description)
     })
     .await
     .map_err(|err| format!("Ошибка фоновой задачи create_restore_point: {err}"))
+}
+
+#[tauri::command]
+async fn get_backup_status(state: State<'_, AppState>) -> Result<BackupStatus, String> {
+    let is_admin = state.is_admin;
+    tauri::async_runtime::spawn_blocking(move || backup::get_backup_status(is_admin))
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_backup_status: {err}"))?
+}
+
+#[tauri::command]
+fn open_system_restore() -> Result<(), String> {
+    backup::open_system_restore()
+}
+
+#[tauri::command]
+fn get_backup_prefs() -> BackupPrefs {
+    backup::load_backup_prefs()
+}
+
+#[tauri::command]
+fn save_backup_prefs(prefs: BackupPrefs) -> Result<(), String> {
+    backup::save_backup_prefs(&prefs)
 }
 
 #[tauri::command]
@@ -220,6 +244,10 @@ pub fn run() {
             apply_tweak,
             revert_tweak,
             create_restore_point,
+            get_backup_status,
+            open_system_restore,
+            get_backup_prefs,
+            save_backup_prefs,
             restart_as_admin,
             rescan_system,
             refresh_baseline,

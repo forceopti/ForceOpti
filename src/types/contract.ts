@@ -265,3 +265,43 @@ export interface SystemDiagnostics {
   na_count: number;
   items: DiagnosticItem[];
 }
+
+export type RestorePointOutcome =
+  | "created"
+  | "warn_no_admin"
+  | "warn_rate_limited"
+  | "warn_disabled"
+  | "warn_failed";
+
+export interface RestorePointResult {
+  success: boolean;
+  warning: boolean;
+  outcome: RestorePointOutcome;
+  message_ru: string;
+  stdout: string;
+  stderr: string;
+  executed_cmd: string;
+  created_at?: string | null;
+}
+
+export type BackupServiceState =
+  | "available"
+  | "disabled"
+  | "no_admin"
+  | "unavailable";
+
+export interface BackupStatus {
+  service_state: BackupServiceState;
+  service_label_ru: string;
+  service_detail_ru: string;
+  last_restore_point_at?: string | null;
+  last_restore_point_description?: string | null;
+  restore_points_count: number;
+  checked_at: string;
+}
+
+export interface BackupPrefs {
+  auto_backup_before_first_tweak: boolean;
+  auto_backup_before_first_cleanup: boolean;
+  last_auto_backup_at: string | null;
+}

@@ -6,6 +6,8 @@ import type {
   AiPowerPlanProposal,
   AiProviderPreset,
   AnalyzeProcessesResult,
+  BackupPrefs,
+  BackupStatus,
   CleanerMode,
   CommandResult,
   CpuTopology,
@@ -13,6 +15,7 @@ import type {
   KillProcessesResult,
   PowerPlanGoal,
   PowerPlanState,
+  RestorePointResult,
   SystemDiagnostics,
   SystemStats,
   TweakWithStatus,
@@ -237,18 +240,88 @@ export async function revertTweak(id: string): Promise<CommandResult> {
   };
 }
 
-export async function createRestorePoint(label: string): Promise<CommandResult> {
+export async function createRestorePoint(
+  description: string
+): Promise<RestorePointResult> {
   if (isTauriRuntime()) {
-    return invoke<CommandResult>("create_restore_point", { label });
+    return invoke<RestorePointResult>("create_restore_point", { description });
   }
-  const cmd = `Enable-ComputerRestore -Drive "$env:SystemDrive\\"; Checkpoint-Computer -Description '${label}' -RestorePointType 'MODIFY_SETTINGS'`;
+  const cmd = `Checkpoint-Computer -Description '${description}' -RestorePointType 'MODIFY_SETTINGS'`;
+  const msg =
+    "Предпросмотр в браузере: создание точки восстановления доступно в приложении Tauri с правами администратора.";
   return {
     success: false,
+    warning: true,
+    outcome: "warn_no_admin",
+    message_ru: msg,
     stdout: "",
-    stderr:
-      "Предпросмотр в браузере: создание точки восстановления доступно только в приложении Tauri с правами администратора.",
+    stderr: msg,
     executed_cmd: cmd,
+    created_at: null,
   };
+}
+
+const PREVIEW_BACKUP_PREFS_KEY = "forceopti_backup_prefs";
+
+export async function getBackupStatus(): Promise<BackupStatus> {
+  if (isTauriRuntime()) {
+    return invoke<BackupStatus>("get_backup_status");
+  }
+  return {
+    service_state: "available",
+    service_label_ru: "Доступна",
+    service_detail_ru: "Предпросмотр: служба теневого копирования готова.",
+    last_restore_point_at: "2026-12-28 19:20",
+    last_restore_point_description: "ForceOpti Auto Backup",
+    restore_points_count: 2,
+    checked_at: new Date().toISOString(),
+  };
+}
+
+export async function openSystemRestore(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("open_system_restore");
+  }
+}
+
+export async function getBackupPrefs(): Promise<BackupPrefs> {
+  if (isTauriRuntime()) {
+    return invoke<BackupPrefs>("get_backup_prefs");
+  }
+  try {
+    const raw = window.localStorage.getItem(PREVIEW_BACKUP_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<BackupPrefs>;
+      return {
+        auto_backup_before_first_tweak:
+          parsed.auto_backup_before_first_tweak ?? true,
+        auto_backup_before_first_cleanup:
+          parsed.auto_backup_before_first_cleanup ?? true,
+        last_auto_backup_at: parsed.last_auto_backup_at ?? null,
+      };
+    }
+  } catch {
+    // ignore storage errors in preview
+  }
+  return {
+    auto_backup_before_first_tweak: true,
+    auto_backup_before_first_cleanup: true,
+    last_auto_backup_at: null,
+  };
+}
+
+export async function saveBackupPrefs(prefs: BackupPrefs): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("save_backup_prefs", { prefs });
+  }
+  try {
+    window.localStorage.setItem(
+      PREVIEW_BACKUP_PREFS_KEY,
+      JSON.stringify(prefs)
+    );
+  } catch {
+    // ignore storage errors in preview
+  }
 }
 
 export async function windowMinimize(): Promise<void> {

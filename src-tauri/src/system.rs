@@ -2,8 +2,7 @@ use std::sync::Mutex;
 
 use sysinfo::{ProcessesToUpdate, System};
 
-use crate::models::{CommandResult, SystemStats};
-use crate::powershell;
+use crate::models::SystemStats;
 
 pub struct AppState {
     pub system: Mutex<System>,
@@ -74,37 +73,6 @@ pub fn collect_stats(state: &AppState) -> SystemStats {
         process_count,
         is_admin: state.is_admin,
     }
-}
-
-pub fn create_system_restore_point(is_admin: bool, label: &str) -> CommandResult {
-    let cleaned: String = label
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect::<String>()
-        .trim()
-        .to_string();
-
-    let safe_label = if cleaned.is_empty() {
-        "ForceOpti Backup".to_string()
-    } else {
-        cleaned
-    }
-    .replace('\'', "''");
-
-    let script = format!(
-        "Enable-ComputerRestore -Drive \"$env:SystemDrive\\\"; Checkpoint-Computer -Description '{safe_label}' -RestorePointType 'MODIFY_SETTINGS'; Write-Output 'Точка восстановления ''{safe_label}'' создана'"
-    );
-
-    if !is_admin {
-        return CommandResult {
-            success: false,
-            stdout: String::new(),
-            stderr: "Недостаточно прав: для создания системной точки восстановления запустите ForceOpti от имени администратора.".to_string(),
-            executed_cmd: script,
-        };
-    }
-
-    powershell::run_powershell(&script)
 }
 
 #[cfg(windows)]

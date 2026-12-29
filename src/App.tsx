@@ -10,6 +10,13 @@ import type { TelemetrySample } from "./components/TelemetryChart";
 import { Titlebar } from "./components/Titlebar";
 import { TweaksView } from "./components/TweaksView";
 import {
+  type AutoBackupTrigger,
+  classifyRestorePointLogLevel,
+  DEFAULT_BACKUP_PREFS,
+  shouldRecordBackupTimestamp,
+  shouldRunAutoBackup,
+} from "./lib/backupPolicy";
+import {
   analyzeProcesses,
   applyAiPowerPlan,
   applyTweak,
@@ -18,6 +25,8 @@ import {
   getAiConfig,
   getAiPowerPlanState,
   getAiProviders,
+  getBackupPrefs,
+  getBackupStatus,
   getCpuTopology,
   getHardwareSpecs,
   getSystemStats,
@@ -26,6 +35,7 @@ import {
   isTauriRuntime,
   killSelectedProcesses,
   openExternalUrl,
+  openSystemRestore,
   proposeAiPowerPlan,
   proposeOfflinePowerPlan,
   refreshBaseline,
@@ -35,6 +45,7 @@ import {
   revertTweak,
   runSystemDiagnostics,
   saveAiConfig,
+  saveBackupPrefs,
   saveUiPrefs,
   testAiConnection,
   verifyTweaks,
@@ -46,6 +57,8 @@ import type {
   AiPowerPlanProposal,
   AiProviderPreset,
   AnalyzeProcessesResult,
+  BackupPrefs,
+  BackupStatus,
   CleanerMode,
   CommandResult,
   ConsoleLogEntry,
@@ -154,6 +167,11 @@ export default function App() {
   );
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const [backupPrefs, setBackupPrefs] = useState<BackupPrefs>(
+    DEFAULT_BACKUP_PREFS
+  );
+  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
+  const [backupStatusLoading, setBackupStatusLoading] = useState(false);
   const [tweaksVerifying, setTweaksVerifying] = useState(false);
   const [powerPlanState, setPowerPlanState] = useState<PowerPlanState | null>(
     null
@@ -172,6 +190,13 @@ export default function App() {
   const presetRunningRef = useRef(false);
   const mountedRef = useRef(true);
   const toastTimerRef = useRef<number | null>(null);
+  const backupPrefsRef = useRef<BackupPrefs>(DEFAULT_BACKUP_PREFS);
+  const autoBackupSessionAttemptedRef = useRef(false);
+  const autoBackupInFlightRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    backupPrefsRef.current = backupPrefs;
+  }, [backupPrefs]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -391,6 +416,27 @@ export default function App() {
           setHardwareLoading(false);
         }
       });
+    void getBackupPrefs()
+      .then((prefs) => {
+        if (mountedRef.current) {
+          setBackupPrefs(prefs);
+          backupPrefsRef.current = prefs;
+        }
+      })
+      .catch(() => {});
+    setBackupStatusLoading(true);
+    void getBackupStatus()
+      .then((status) => {
+        if (mountedRef.current) {
+          setBackupStatus(status);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mountedRef.current) {
+          setBackupStatusLoading(false);
+        }
+      });
     setDiagnosticsLoading(true);
     void runSystemDiagnostics()
       .then((diag) => {
@@ -425,6 +471,105 @@ export default function App() {
     });
   }, []);
 
+  const refreshBackupStatus = useCallback(async () => {
+    setBackupStatusLoading(true);
+    try {
+      const status = await getBackupStatus();
+      if (mountedRef.current) {
+        setBackupStatus(status);
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        appendLog("Проверка статуса восстановления", 0, {
+          success: false,
+          stdout: "",
+          stderr: toErrorMessage(error),
+          executed_cmd: "get_backup_status",
+        });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setBackupStatusLoading(false);
+      }
+    }
+  }, [appendLog]);
+
+  const ensureAutoBackup = useCallback(
+    async (trigger: AutoBackupTrigger): Promise<void> => {
+      if (autoBackupInFlightRef.current) {
+        await autoBackupInFlightRef.current;
+        return;
+      }
+
+      const prefsSnapshot = backupPrefsRef.current;
+      if (
+        !shouldRunAutoBackup(
+          trigger,
+          prefsSnapshot,
+          autoBackupSessionAttemptedRef.current
+        )
+      ) {
+        return;
+      }
+
+      const task = (async () => {
+        autoBackupSessionAttemptedRef.current = true;
+        const start = performance.now();
+        try {
+          const res = await createRestorePoint("ForceOpti Auto Backup");
+          const durationMs = performance.now() - start;
+          const logLevel = classifyRestorePointLogLevel(res);
+          appendLog(
+            "Авто-бэкап: точка восстановления",
+            durationMs,
+            {
+              success: res.success,
+              stdout: res.stdout || (res.success ? res.message_ru : ""),
+              stderr: res.success ? "" : res.message_ru || res.stderr,
+              executed_cmd: res.executed_cmd,
+            },
+            logLevel
+          );
+
+          if (shouldRecordBackupTimestamp(res)) {
+            const nextPrefs: BackupPrefs = {
+              ...backupPrefsRef.current,
+              last_auto_backup_at: res.created_at ?? new Date().toISOString(),
+            };
+            backupPrefsRef.current = nextPrefs;
+            if (mountedRef.current) {
+              setBackupPrefs(nextPrefs);
+            }
+            void saveBackupPrefs(nextPrefs).catch(() => {});
+            void refreshBackupStatus();
+          }
+        } catch (error) {
+          const durationMs = performance.now() - start;
+          appendLog(
+            "Авто-бэкап: точка восстановления",
+            durationMs,
+            {
+              success: false,
+              stdout: "",
+              stderr: toErrorMessage(error),
+              executed_cmd:
+                "Checkpoint-Computer -Description 'ForceOpti Auto Backup' -RestorePointType 'MODIFY_SETTINGS'",
+            },
+            "warn"
+          );
+        }
+      })();
+
+      autoBackupInFlightRef.current = task;
+      try {
+        await task;
+      } finally {
+        autoBackupInFlightRef.current = null;
+      }
+    },
+    [appendLog, refreshBackupStatus]
+  );
+
   const handleToggleTweak = useCallback(
     async (tweak: TweakWithStatus) => {
       if (
@@ -448,6 +593,9 @@ export default function App() {
       const start = performance.now();
 
       try {
+        if (!isReverting) {
+          await ensureAutoBackup("tweak");
+        }
         const result = isReverting
           ? await revertTweak(tweak.id)
           : await applyTweak(tweak.id);
@@ -482,7 +630,7 @@ export default function App() {
         }
       }
     },
-    [appendLog, busyTweakIds, loadTweaks, showToast]
+    [appendLog, busyTweakIds, ensureAutoBackup, loadTweaks, showToast]
   );
 
   const handleRunActionTweak = useCallback(
@@ -505,6 +653,9 @@ export default function App() {
       const start = performance.now();
 
       try {
+        await ensureAutoBackup(
+          tweak.category === "Cleanup" ? "cleanup" : "tweak"
+        );
         const result = await applyTweak(tweak.id);
         const durationMs = performance.now() - start;
         appendLog(actionLabel, durationMs, result);
@@ -557,7 +708,7 @@ export default function App() {
         }
       }
     },
-    [appendLog, busyTweakIds, showToast]
+    [appendLog, busyTweakIds, ensureAutoBackup, showToast]
   );
 
   const handleApplySafePreset = useCallback(async () => {
@@ -572,6 +723,7 @@ export default function App() {
     let succeeded = 0;
 
     try {
+      await ensureAutoBackup("tweak");
       for (let i = 0; i < targets.length; i += 1) {
         if (!mountedRef.current) break;
         const tweak = targets[i];
@@ -624,7 +776,7 @@ export default function App() {
         setPresetProgress(null);
       }
     }
-  }, [appendLog, busyTweakIds.size, loadTweaks, showToast, tweaks]);
+  }, [appendLog, busyTweakIds.size, ensureAutoBackup, loadTweaks, showToast, tweaks]);
 
   const handleRevertAll = useCallback(async () => {
     if (presetRunningRef.current || busyTweakIds.size > 0) return;
@@ -690,7 +842,7 @@ export default function App() {
         setPresetProgress(null);
       }
     }
-  }, [appendLog, busyTweakIds.size, loadTweaks, showToast, tweaks]);
+  }, [appendLog, busyTweakIds.size, ensureAutoBackup, loadTweaks, showToast, tweaks]);
 
   const handleRescanSystem = useCallback(async () => {
     if (tweaksLoading) return;
@@ -925,6 +1077,7 @@ export default function App() {
       const start = performance.now();
 
       try {
+        await ensureAutoBackup("cleanup");
         const res = await killSelectedProcesses(targets);
         const durationMs = performance.now() - start;
         const hasKilled = res.killed_pids_count > 0;
@@ -986,6 +1139,7 @@ export default function App() {
       appendLog,
       cleanerAnalyzing,
       cleanerKilling,
+      ensureAutoBackup,
       selectedProcessNames,
       showToast,
     ]);
@@ -1025,27 +1179,90 @@ export default function App() {
     try {
       const result = await createRestorePoint(label);
       const durationMs = performance.now() - start;
-      appendLog(actionLabel, durationMs, result);
+      const logLevel = classifyRestorePointLogLevel(result);
+      appendLog(
+        actionLabel,
+        durationMs,
+        {
+          success: result.success,
+          stdout: result.stdout || (result.success ? result.message_ru : ""),
+          stderr: result.success ? "" : result.message_ru || result.stderr,
+          executed_cmd: result.executed_cmd,
+        },
+        logLevel
+      );
+      if (shouldRecordBackupTimestamp(result)) {
+        const nextPrefs: BackupPrefs = {
+          ...backupPrefsRef.current,
+          last_auto_backup_at: result.created_at ?? new Date().toISOString(),
+        };
+        backupPrefsRef.current = nextPrefs;
+        if (mountedRef.current) {
+          setBackupPrefs(nextPrefs);
+        }
+        void saveBackupPrefs(nextPrefs).catch(() => {});
+        void refreshBackupStatus();
+      }
       if (result.success) {
         showToast(true, "Точка восстановления создана");
       } else {
-        showToast(false, "Не удалось создать точку восстановления");
+        showToast(false, result.message_ru || "Точка восстановления не создана");
       }
     } catch (error) {
       const durationMs = performance.now() - start;
-      appendLog(actionLabel, durationMs, {
-        success: false,
-        stdout: "",
-        stderr: toErrorMessage(error),
-        executed_cmd: `Checkpoint-Computer -Description '${label}'`,
-      });
+      appendLog(
+        actionLabel,
+        durationMs,
+        {
+          success: false,
+          stdout: "",
+          stderr: toErrorMessage(error),
+          executed_cmd: `Checkpoint-Computer -Description '${label}' -RestorePointType 'MODIFY_SETTINGS'`,
+        },
+        "warn"
+      );
       showToast(false, "Не удалось создать точку восстановления");
     } finally {
       if (mountedRef.current) {
         setRestoreBusy(false);
       }
     }
-  }, [appendLog, restoreBusy, showToast]);
+  }, [appendLog, refreshBackupStatus, restoreBusy, showToast]);
+
+  const handleUpdateBackupPrefs = useCallback(
+    (patch: Partial<BackupPrefs>) => {
+      const next: BackupPrefs = {
+        ...backupPrefsRef.current,
+        ...patch,
+      };
+      backupPrefsRef.current = next;
+      setBackupPrefs(next);
+      void saveBackupPrefs(next).catch((error) => {
+        showToast(false, toErrorMessage(error));
+      });
+    },
+    [showToast]
+  );
+
+  const handleOpenSystemRestore = useCallback(async () => {
+    try {
+      await openSystemRestore();
+    } catch (error) {
+      const msg = toErrorMessage(error);
+      appendLog(
+        "Открытие восстановления Windows",
+        0,
+        {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "rstrui.exe",
+        },
+        "warn"
+      );
+      showToast(false, msg);
+    }
+  }, [appendLog, showToast]);
 
   const handleClearLogs = useCallback(() => {
     setLogs([]);
@@ -1115,6 +1332,27 @@ export default function App() {
 
   const handleRunDiagnostics = useCallback(async () => {
     if (diagnosticsLoading) return;
+    void getBackupPrefs()
+      .then((prefs) => {
+        if (mountedRef.current) {
+          setBackupPrefs(prefs);
+          backupPrefsRef.current = prefs;
+        }
+      })
+      .catch(() => {});
+    setBackupStatusLoading(true);
+    void getBackupStatus()
+      .then((status) => {
+        if (mountedRef.current) {
+          setBackupStatus(status);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mountedRef.current) {
+          setBackupStatusLoading(false);
+        }
+      });
     setDiagnosticsLoading(true);
     setDiagnosticsError(null);
     const start = performance.now();
@@ -1451,6 +1689,14 @@ export default function App() {
               diagnosticsLoading={diagnosticsLoading}
               diagnosticsError={diagnosticsError}
               onRunDiagnostics={() => void handleRunDiagnostics()}
+              backupPrefs={backupPrefs}
+              backupStatus={backupStatus}
+              backupStatusLoading={backupStatusLoading}
+              restoreBusy={restoreBusy}
+              onUpdateBackupPrefs={handleUpdateBackupPrefs}
+              onRefreshBackupStatus={() => void refreshBackupStatus()}
+              onCreateRestorePoint={() => void handleCreateRestorePoint()}
+              onOpenSystemRestore={() => void handleOpenSystemRestore()}
             />
           ) : null}
 

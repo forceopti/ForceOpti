@@ -10,8 +10,13 @@ import {
   MemoryStick,
   Monitor,
   RefreshCw,
+  RotateCcw,
+  ShieldCheck,
 } from "lucide-react";
 import type {
+  BackupPrefs,
+  BackupServiceState,
+  BackupStatus,
   DiagnosticStatus,
   HardwareSpecs,
   SystemDiagnostics,
@@ -26,6 +31,39 @@ export interface SystemViewProps {
   diagnosticsLoading: boolean;
   diagnosticsError: string | null;
   onRunDiagnostics: () => void;
+  backupPrefs: BackupPrefs;
+  backupStatus: BackupStatus | null;
+  backupStatusLoading: boolean;
+  restoreBusy: boolean;
+  onUpdateBackupPrefs: (patch: Partial<BackupPrefs>) => void;
+  onRefreshBackupStatus: () => void;
+  onCreateRestorePoint: () => void;
+  onOpenSystemRestore: () => void;
+}
+
+function backupStateBadgeClass(state: BackupServiceState): string {
+  switch (state) {
+    case "available":
+      return "bg-ok-container text-ok";
+    case "disabled":
+    case "no_admin":
+      return "bg-warn-container text-warn";
+    case "unavailable":
+      return "bg-surface-highest text-on-surface-variant";
+  }
+}
+
+function formatAutoBackupTime(iso: string | null): string {
+  if (!iso) return "Не создавался";
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  const d = new Date(parsed);
+  const yyyy = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mo}-${dd} ${hh}:${mm}`;
 }
 
 function diagnosticStatusLabel(status: DiagnosticStatus): string {
@@ -114,6 +152,14 @@ export function SystemView({
   diagnosticsLoading,
   diagnosticsError,
   onRunDiagnostics,
+  backupPrefs,
+  backupStatus,
+  backupStatusLoading,
+  restoreBusy,
+  onUpdateBackupPrefs,
+  onRefreshBackupStatus,
+  onCreateRestorePoint,
+  onOpenSystemRestore,
 }: SystemViewProps) {
   const [copiedSpecs, setCopiedSpecs] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -477,6 +523,195 @@ export function SystemView({
             ))}
           </div>
         ) : null}
+      </section>
+
+      <section className="fo-surface bg-surface-container rounded-[24px] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-2.5 text-[14px] font-semibold text-on-surface">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-[12px] bg-sticker-sage-bg text-sticker-sage-fg inline-flex items-center justify-center shrink-0"
+              >
+                <ShieldCheck size={16} strokeWidth={1.85} />
+              </span>
+              <span>Безопасность и бэкап</span>
+            </span>
+            {backupStatus ? (
+              <span
+                className={[
+                  "h-6 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center whitespace-nowrap shrink-0",
+                  backupStateBadgeClass(backupStatus.service_state),
+                ].join(" ")}
+              >
+                {backupStatus.service_label_ru}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onCreateRestorePoint}
+              disabled={restoreBusy}
+              className="h-8 px-4 rounded-full bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+            >
+              <ShieldCheck size={13} strokeWidth={1.75} />
+              <span>
+                {restoreBusy ? "Создание..." : "Создать точку сейчас"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSystemRestore}
+              className="h-8 px-4 rounded-full bg-surface-high hover:bg-surface-highest text-[12px] font-medium text-on-surface inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150"
+            >
+              <RotateCcw
+                size={13}
+                strokeWidth={1.75}
+                className="text-on-surface-variant"
+              />
+              <span>Открыть восстановление Windows</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div className="lg:col-span-7 space-y-2.5">
+            <div className="rounded-[16px] bg-surface-high/60 px-4 py-3 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-on-surface">
+                  Авто-бэкап перед первым твиком
+                </div>
+                <div className="text-[11px] text-on-surface-variant leading-snug mt-0.5">
+                  Создаёт точку восстановления один раз перед первым применением
+                  или запуском Safe-пресета
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={backupPrefs.auto_backup_before_first_tweak}
+                aria-label="Авто-бэкап перед первым твиком"
+                onClick={() =>
+                  onUpdateBackupPrefs({
+                    auto_backup_before_first_tweak:
+                      !backupPrefs.auto_backup_before_first_tweak,
+                  })
+                }
+                className={[
+                  "w-11 h-6 rounded-full p-0.5 transition-colors duration-150 shrink-0 inline-flex items-center",
+                  backupPrefs.auto_backup_before_first_tweak
+                    ? "bg-primary justify-end"
+                    : "bg-surface-highest justify-start",
+                ].join(" ")}
+              >
+                <span
+                  aria-hidden="true"
+                  className={[
+                    "w-5 h-5 rounded-full transition-colors duration-150",
+                    backupPrefs.auto_backup_before_first_tweak
+                      ? "bg-on-primary"
+                      : "bg-on-surface-variant",
+                  ].join(" ")}
+                />
+              </button>
+            </div>
+
+            <div className="rounded-[16px] bg-surface-high/60 px-4 py-3 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-on-surface">
+                  Авто-бэкап перед первой очисткой
+                </div>
+                <div className="text-[11px] text-on-surface-variant leading-snug mt-0.5">
+                  Страховка перед очисткой системного мусора или завершением
+                  процессов
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={backupPrefs.auto_backup_before_first_cleanup}
+                aria-label="Авто-бэкап перед первой очисткой"
+                onClick={() =>
+                  onUpdateBackupPrefs({
+                    auto_backup_before_first_cleanup:
+                      !backupPrefs.auto_backup_before_first_cleanup,
+                  })
+                }
+                className={[
+                  "w-11 h-6 rounded-full p-0.5 transition-colors duration-150 shrink-0 inline-flex items-center",
+                  backupPrefs.auto_backup_before_first_cleanup
+                    ? "bg-primary justify-end"
+                    : "bg-surface-highest justify-start",
+                ].join(" ")}
+              >
+                <span
+                  aria-hidden="true"
+                  className={[
+                    "w-5 h-5 rounded-full transition-colors duration-150",
+                    backupPrefs.auto_backup_before_first_cleanup
+                      ? "bg-on-primary"
+                      : "bg-on-surface-variant",
+                  ].join(" ")}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 rounded-[16px] bg-surface-high/60 p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-on-surface-variant">
+                  Последняя точка восстановления
+                </span>
+                <button
+                  type="button"
+                  onClick={onRefreshBackupStatus}
+                  disabled={backupStatusLoading}
+                  aria-label="Обновить статус точек восстановления"
+                  className="h-6 px-2.5 rounded-full bg-surface-highest hover:bg-surface-container text-[11px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={11}
+                    strokeWidth={1.75}
+                    className={backupStatusLoading ? "animate-spin" : ""}
+                  />
+                  <span>Проверить</span>
+                </button>
+              </div>
+
+              <div className="text-[14px] font-semibold tabular-nums text-on-surface">
+                {backupStatus?.last_restore_point_at ??
+                  (backupStatusLoading ? "Проверка..." : "Не найдена")}
+              </div>
+
+              {backupStatus?.last_restore_point_description ? (
+                <div className="text-[12px] text-on-surface truncate">
+                  {backupStatus.last_restore_point_description}
+                </div>
+              ) : null}
+
+              <p className="text-[11px] text-on-surface-variant leading-snug">
+                {backupStatus?.service_detail_ru ??
+                  "Проверка доступности службы восстановления Windows"}
+              </p>
+            </div>
+
+            <div className="pt-2 border-t border-outline-variant/40 flex items-center justify-between gap-2 text-[11px] text-on-surface-variant tabular-nums">
+              <span>Авто-бэкап ForceOpti</span>
+              <span className="text-on-surface font-medium">
+                {formatAutoBackupTime(backupPrefs.last_auto_backup_at)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-on-surface-variant leading-snug">
+          Удалённый кэш шейдеров не восстанавливается через точку восстановления
+          Windows и пересобирается автоматически при запуске игр.
+        </p>
       </section>
     </div>
   );
