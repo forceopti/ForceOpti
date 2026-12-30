@@ -7,6 +7,7 @@ export type NavTab =
   | "tweaks"
   | "power"
   | "nvidia"
+  | "network"
   | "cleaner";
 export type VerifyStatus = "VERIFIED" | "DRIFT" | "PRE_EXISTING" | "INACTIVE";
 
@@ -370,4 +371,73 @@ export interface NvidiaAppPowerActionResult {
   message_ru: string;
   app_mode: NvidiaAppPowerMode;
   status: NvidiaStatus;
+}
+
+export type DnsPresetId = "dhcp" | "cloudflare" | "google";
+
+export interface NetworkAdapterInfo {
+  name: string;
+  interface_description: string;
+  interface_index: number;
+  connection_type: string;
+  link_speed: string;
+  driver_version: string;
+  driver_date: string | null;
+  driver_age_years: number | null;
+  driver_outdated: boolean;
+  eee_enabled: boolean | null;
+  power_saving_enabled: boolean | null;
+  power_saving_detail_ru: string;
+  power_saving_risk: boolean;
+  dns_servers: string[];
+  dns_preset: string;
+  is_dhcp_dns: boolean;
+  vpn_tun_active?: boolean;
+  vpn_tun_adapter?: string | null;
+  scanned_at: string;
+}
+
+export interface PingTargetResult {
+  host: string;
+  label: string;
+  sent: number;
+  received: number;
+  loss_percent: number;
+  avg_ms: number | null;
+  min_ms: number | null;
+  max_ms: number | null;
+  jitter_ms: number | null;
+  warning: boolean;
+}
+
+export interface NetworkPingReport {
+  tested_at: string;
+  avg_ms: number | null;
+  jitter_ms: number | null;
+  loss_percent: number;
+  has_warning: boolean;
+  local_tun_reply?: boolean;
+  targets: PingTargetResult[];
+}
+
+export interface NetworkTweakItem {
+  id: string;
+  title: string;
+  description: string;
+  risk: string;
+  enabled: boolean;
+  status_checked: boolean;
+  status_error: string | null;
+  is_pre_existing: boolean;
+  applied_by_app: boolean;
+  verify_status: VerifyStatus;
+  apply_cmd: string;
+  revert_cmd: string;
+  check_cmd: string;
+}
+
+export interface NetworkOverview {
+  adapter: NetworkAdapterInfo | null;
+  adapter_error: string | null;
+  tweaks: NetworkTweakItem[];
 }

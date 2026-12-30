@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -11,9 +12,12 @@ import type {
   CleanerMode,
   CommandResult,
   CpuTopology,
+  DnsPresetId,
   HardwareSpecs,
   KillProcessTarget,
   KillProcessesResult,
+  NetworkOverview,
+  NetworkPingReport,
   NvidiaActionResult,
   NvidiaAppPowerActionResult,
   NvidiaAppPowerMode,
@@ -38,7 +42,7 @@ const mockTweaksState: TweakWithStatus[] = [
     description:
       "Активирует профиль High/Ultimate Performance вместо сбалансированного для снижения задержек переключения частот CPU.",
     category: "Power",
-    risk: "safe",
+    risk: "moderate",
     kind: "toggle",
     apply_cmd:
       "$plan = powercfg /list | Select-String 'e9a42b02-d5df-448d-aa00-03f14749eb61|8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' | Select-Object -First 1; if ($plan) { $guid = ($plan.Line -split '\\s+')[3]; powercfg /setactive $guid } else { powercfg /duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null }",
@@ -108,26 +112,6 @@ const mockTweaksState: TweakWithStatus[] = [
       "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Mouse' -Name 'MouseSpeed' -Value '1'; Set-ItemProperty -Path 'HKCU:\\Control Panel\\Mouse' -Name 'MouseThreshold1' -Value '6'; Set-ItemProperty -Path 'HKCU:\\Control Panel\\Mouse' -Name 'MouseThreshold2' -Value '10'",
     check_cmd:
       "(Get-ItemProperty -Path 'HKCU:\\Control Panel\\Mouse' -Name 'MouseSpeed' -ErrorAction SilentlyContinue).MouseSpeed -eq '0'",
-    enabled: false,
-    status_checked: true,
-    status_error: null,
-    is_pre_existing: false,
-    applied_by_app: false,
-    verify_status: "INACTIVE",
-  },
-  {
-    id: "network_flush_dns",
-    title: "Сброс DNS-кэша системы",
-    description:
-      "Очищает локальный кэш DNS-клиента Windows, устраняя устаревшие записи маршрутизации и задержки разрешения имён.",
-    category: "Network",
-    risk: "safe",
-    kind: "action",
-    requires_reboot: false,
-    apply_cmd: "Clear-DnsClientCache; Write-Output 'DNS-кэш успешно очищен.'",
-    revert_cmd:
-      "Write-Output 'DNS-кэш наполняется системой автоматически при обращении к сети.'",
-    check_cmd: "$false",
     enabled: false,
     status_checked: true,
     status_error: null,
@@ -436,6 +420,11 @@ export async function refreshBaseline(): Promise<TweakWithStatus[]> {
       item.applied_by_app = false;
     }
   }
+  for (const netItem of mockNetworkOverview.tweaks) {
+    netItem.is_pre_existing = netItem.enabled;
+    netItem.applied_by_app = false;
+    netItem.verify_status = netItem.enabled ? "PRE_EXISTING" : "INACTIVE";
+  }
   return mockTweaksState.map((item) => ({ ...item }));
 }
 
@@ -515,6 +504,27 @@ export async function openExternalUrl(url: string): Promise<void> {
     return invoke<void>("open_external_url", { url });
   }
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function openDataDir(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("open_data_dir");
+  }
+  return "%APPDATA%\\ForceOpti";
+}
+
+export async function getAppVersion(): Promise<string> {
+  if (isTauriRuntime()) {
+    try {
+      const version = await getVersion();
+      if (version && version.trim()) {
+        return version.trim();
+      }
+    } catch {
+      // fallback to package version if app plugin call fails
+    }
+  }
+  return "1.0.1";
 }
 
 let mockPowerPlanState: PowerPlanState | null = null;
@@ -1197,4 +1207,243 @@ export async function pickGameExecutable(): Promise<string | null> {
     return invoke<string | null>("pick_game_executable");
   }
   return null;
+}
+
+let mockNetworkOverview: NetworkOverview = {
+  adapter: {
+    name: "Ethernet",
+    interface_description: "Realtek Gaming 2.5GbE Family Controller",
+    interface_index: 12,
+    connection_type: "Ethernet",
+    link_speed: "1 Gbps",
+    driver_version: "10.68.815.2023",
+    driver_date: "2023-08-15",
+    driver_age_years: 3.4,
+    driver_outdated: true,
+    eee_enabled: true,
+    power_saving_enabled: false,
+    power_saving_detail_ru: "EEE / Green Ethernet включено",
+    power_saving_risk: true,
+    dns_servers: ["192.168.1.1"],
+    dns_preset: "dhcp",
+    is_dhcp_dns: true,
+    vpn_tun_active: false,
+    vpn_tun_adapter: null,
+    scanned_at: new Date().toISOString(),
+  },
+  adapter_error: null,
+  tweaks: [
+    {
+      id: "net_disable_nagle",
+      title: "Отключение алгоритма Nagle (TCPNoDelay / TcpAckFrequency)",
+      description:
+        "Выставляет TcpAckFrequency = 1 и TCPNoDelay = 1 для активных сетевых интерфейсов, снижая задержку отправки мелких TCP-пакетов в играх.",
+      risk: "safe",
+      enabled: false,
+      status_checked: true,
+      status_error: null,
+      is_pre_existing: false,
+      applied_by_app: false,
+      verify_status: "INACTIVE",
+      apply_cmd:
+        "Set-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{GUID}' -Name 'TcpAckFrequency' -Type DWord -Value 1; Set-ItemProperty ... -Name 'TCPNoDelay' -Type DWord -Value 1",
+      revert_cmd:
+        "Remove-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{GUID}' -Name 'TcpAckFrequency','TCPNoDelay'",
+      check_cmd: "(TcpAckFrequency -eq 1) -and (TCPNoDelay -eq 1)",
+    },
+    {
+      id: "net_disable_power_saving",
+      title: "Отключение энергосбережения сетевой карты (фикс обрывов)",
+      description:
+        "Выключает Energy-Efficient Ethernet (EEE), Power Saving Mode и отключение питания активного адаптера, устраняя кратковременные обрывы связи.",
+      risk: "safe",
+      enabled: false,
+      status_checked: true,
+      status_error: null,
+      is_pre_existing: false,
+      applied_by_app: false,
+      verify_status: "INACTIVE",
+      apply_cmd:
+        "Set-NetAdapterAdvancedProperty -Name 'Ethernet' -RegistryKeyword '*EEE' -RegistryValue '0' -NoRestart",
+      revert_cmd:
+        "Set-NetAdapterAdvancedProperty -Name 'Ethernet' -RegistryKeyword '*EEE' -RegistryValue '1' -NoRestart",
+      check_cmd: "(Get-NetAdapterAdvancedProperty ...).RegistryValue -eq '0'",
+    },
+    {
+      id: "net_disable_throttling",
+      title: "Отключение Network Throttling Windows",
+      description:
+        "Выставляет NetworkThrottlingIndex = 0xffffffff в Multimedia\\SystemProfile, снимая ограничение сетевого трафика при активном мультимедиа.",
+      risk: "safe",
+      enabled: false,
+      status_checked: true,
+      status_error: null,
+      is_pre_existing: false,
+      applied_by_app: false,
+      verify_status: "INACTIVE",
+      apply_cmd:
+        'reg add "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" /v NetworkThrottlingIndex /t REG_DWORD /d 0xffffffff /f',
+      revert_cmd:
+        "Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -Name 'NetworkThrottlingIndex' -Type DWord -Value 10",
+      check_cmd: "NetworkThrottlingIndex -eq 0xffffffff",
+    },
+  ],
+};
+
+export async function getNetworkOverview(): Promise<NetworkOverview> {
+  if (isTauriRuntime()) {
+    return invoke<NetworkOverview>("get_network_overview");
+  }
+  return {
+    adapter: mockNetworkOverview.adapter
+      ? {
+          ...mockNetworkOverview.adapter,
+          dns_servers: [...mockNetworkOverview.adapter.dns_servers],
+        }
+      : null,
+    adapter_error: mockNetworkOverview.adapter_error,
+    tweaks: mockNetworkOverview.tweaks.map((t) => ({ ...t })),
+  };
+}
+
+export async function runNetworkPingTest(): Promise<NetworkPingReport> {
+  if (isTauriRuntime()) {
+    return invoke<NetworkPingReport>("run_network_ping_test");
+  }
+  return {
+    tested_at: new Date().toISOString(),
+    avg_ms: 14.2,
+    jitter_ms: 1.8,
+    loss_percent: 0,
+    has_warning: false,
+    local_tun_reply: false,
+    targets: [
+      {
+        host: "1.1.1.1",
+        label: "Cloudflare",
+        sent: 10,
+        received: 10,
+        loss_percent: 0,
+        avg_ms: 11.4,
+        min_ms: 10,
+        max_ms: 14,
+        jitter_ms: 1.3,
+        warning: false,
+      },
+      {
+        host: "8.8.8.8",
+        label: "Google",
+        sent: 10,
+        received: 10,
+        loss_percent: 0,
+        avg_ms: 17.0,
+        min_ms: 15,
+        max_ms: 21,
+        jitter_ms: 2.3,
+        warning: false,
+      },
+    ],
+  };
+}
+
+export async function applyNetworkTweak(id: string): Promise<CommandResult> {
+  if (isTauriRuntime()) {
+    return invoke<CommandResult>("apply_network_tweak", { id });
+  }
+  const t = mockNetworkOverview.tweaks.find((item) => item.id === id);
+  if (!t) {
+    return {
+      success: false,
+      stdout: "",
+      stderr: `Сетевой твик '${id}' не найден.`,
+      executed_cmd: "",
+    };
+  }
+  t.enabled = true;
+  t.applied_by_app = true;
+  t.verify_status = "VERIFIED";
+  if (id === "net_disable_power_saving" && mockNetworkOverview.adapter) {
+    mockNetworkOverview.adapter.eee_enabled = false;
+    mockNetworkOverview.adapter.power_saving_risk = false;
+    mockNetworkOverview.adapter.power_saving_detail_ru =
+      "EEE отключено · Отключение питания запрещено";
+  }
+  return {
+    success: true,
+    stdout: `[preview] Сетевой твик '${t.title}' применён.`,
+    stderr: "",
+    executed_cmd: t.apply_cmd,
+  };
+}
+
+export async function revertNetworkTweak(id: string): Promise<CommandResult> {
+  if (isTauriRuntime()) {
+    return invoke<CommandResult>("revert_network_tweak", { id });
+  }
+  const t = mockNetworkOverview.tweaks.find((item) => item.id === id);
+  if (!t) {
+    return {
+      success: false,
+      stdout: "",
+      stderr: `Сетевой твик '${id}' не найден.`,
+      executed_cmd: "",
+    };
+  }
+  t.enabled = false;
+  t.applied_by_app = false;
+  t.verify_status = t.is_pre_existing ? "DRIFT" : "INACTIVE";
+  if (id === "net_disable_power_saving" && mockNetworkOverview.adapter) {
+    mockNetworkOverview.adapter.eee_enabled = true;
+    mockNetworkOverview.adapter.power_saving_risk = true;
+    mockNetworkOverview.adapter.power_saving_detail_ru =
+      "EEE / Green Ethernet включено";
+  }
+  return {
+    success: true,
+    stdout: `[preview] Сетевой твик '${t.title}' откачен.`,
+    stderr: "",
+    executed_cmd: t.revert_cmd,
+  };
+}
+
+export async function flushNetworkDns(): Promise<CommandResult> {
+  if (isTauriRuntime()) {
+    return invoke<CommandResult>("flush_network_dns");
+  }
+  return {
+    success: true,
+    stdout: "[preview] Кэш сопоставителя DNS успешно очищен.",
+    stderr: "",
+    executed_cmd: "ipconfig /flushdns",
+  };
+}
+
+export async function setNetworkDnsPreset(
+  preset: DnsPresetId
+): Promise<CommandResult> {
+  if (isTauriRuntime()) {
+    return invoke<CommandResult>("set_network_dns_preset", { preset });
+  }
+  if (mockNetworkOverview.adapter) {
+    mockNetworkOverview.adapter.dns_preset = preset;
+    mockNetworkOverview.adapter.is_dhcp_dns = preset === "dhcp";
+    mockNetworkOverview.adapter.dns_servers =
+      preset === "cloudflare"
+        ? ["1.1.1.1", "1.0.0.1"]
+        : preset === "google"
+          ? ["8.8.8.8", "8.8.4.4"]
+          : ["192.168.1.1"];
+  }
+  const cmd =
+    preset === "cloudflare"
+      ? "Set-DnsClientServerAddress -InterfaceIndex 12 -ServerAddresses @('1.1.1.1','1.0.0.1')"
+      : preset === "google"
+        ? "Set-DnsClientServerAddress -InterfaceIndex 12 -ServerAddresses @('8.8.8.8','8.8.4.4')"
+        : "Set-DnsClientServerAddress -InterfaceIndex 12 -ResetServerAddresses";
+  return {
+    success: true,
+    stdout: `[preview] DNS переключён на ${preset}.`,
+    stderr: "",
+    executed_cmd: cmd,
+  };
 }

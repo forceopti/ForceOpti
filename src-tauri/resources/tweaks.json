@@ -141,7 +141,7 @@
     "requires_reboot": false,
     "apply_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { Write-Output 'FORCEOPTI_SKIP:Перечисленные фоновые службы отсутствуют в системе — пропуск без изменений.' } else { Write-Output \"Отключено фоновых служб: $count\" }",
     "revert_cmd": "$names = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Set-Service -Name $n -StartupType Manual; $count++ } }; Write-Output \"Переведено в ручной режим (Manual): $count\"",
-    "check_cmd": "$found = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -gt 0) -and (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
+    "check_cmd": "$found = @('dmwappushservice','MapsBroker','Fax','RetailDemo','RemoteRegistry','PhoneSvc','WalletService' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -eq 0) -or (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
   },
   {
     "id": "system_disable_sysmain",
@@ -216,18 +216,6 @@
     "check_cmd": "$k = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games' -ErrorAction SilentlyContinue; ($null -ne $k) -and ($null -ne $k.'GPU Priority') -and ($null -ne $k.Priority) -and ([int]$k.'GPU Priority' -eq 8) -and ([int]$k.Priority -eq 6) -and ($k.'Scheduling Category' -eq 'High')"
   },
   {
-    "id": "gaming_network_throttling",
-    "title": "Отключение троттлинга сети MMCSS",
-    "description": "Устанавливает NetworkThrottlingIndex = 0xffffffff и SystemResponsiveness = 10, снимая ограничение пропускной способности сети во время мультимедиа.",
-    "category": "Gaming",
-    "risk": "moderate",
-    "kind": "toggle",
-    "requires_reboot": true,
-    "apply_cmd": "reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\" /v NetworkThrottlingIndex /t REG_DWORD /d 0xffffffff /f | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"reg.exe завершился с кодом $LASTEXITCODE. Требуются права администратора.\" }; Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -Name 'SystemResponsiveness' -Type DWord -Value 10; Write-Output 'Сетевой троттлинг MMCSS отключён (SystemResponsiveness = 10).'",
-    "revert_cmd": "$p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile'; Set-ItemProperty -Path $p -Name 'NetworkThrottlingIndex' -Type DWord -Value 10; Set-ItemProperty -Path $p -Name 'SystemResponsiveness' -Type DWord -Value 20; Write-Output 'Параметры MMCSS возвращены к стандартным значениям (10 / 20).'",
-    "check_cmd": "$k = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -ErrorAction SilentlyContinue; ($null -ne $k) -and ($null -ne $k.NetworkThrottlingIndex) -and ($null -ne $k.SystemResponsiveness) -and ([int64]$k.NetworkThrottlingIndex -eq -1 -or [int64]$k.NetworkThrottlingIndex -eq 4294967295) -and ([int]$k.SystemResponsiveness -eq 10)"
-  },
-  {
     "id": "gaming_disable_mpo",
     "title": "Отключение Multi-Plane Overlay (MPO)",
     "description": "Отключает аппаратное наложение плоскостей DWM (OverlayTestMode = 5), устраняя мерцание и микростаттеры в играх и браузерах.",
@@ -286,30 +274,6 @@
     "apply_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; Set-Service -Name $n -StartupType Disabled; $count++ } }; if ($count -eq 0) { Write-Output 'FORCEOPTI_SKIP:Перечисленные службы Xbox отсутствуют в системе — пропуск без изменений.' } else { Write-Output \"Отключено служб Xbox: $count\" }",
     "revert_cmd": "$names = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc'); $count = 0; foreach ($n in $names) { $svc = Get-Service -Name $n -ErrorAction SilentlyContinue; if ($svc) { Set-Service -Name $n -StartupType Manual; $count++ } }; Write-Output \"Переведено в ручной режим (Manual): $count\"",
     "check_cmd": "$found = @('XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc' | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }); ($found.Count -gt 0) -and (@($found | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0)"
-  },
-  {
-    "id": "network_flush_dns",
-    "title": "Сброс DNS-кэша системы",
-    "description": "Очищает локальный кэш DNS-клиента Windows, устраняя устаревшие записи маршрутизации и задержки разрешения имён.",
-    "category": "Network",
-    "risk": "safe",
-    "kind": "action",
-    "requires_reboot": false,
-    "apply_cmd": "if (Get-Command Clear-DnsClientCache -ErrorAction SilentlyContinue) { Clear-DnsClientCache } else { ipconfig /flushdns | Out-Null; if ($LASTEXITCODE -ne 0) { throw \"ipconfig /flushdns завершился с кодом $LASTEXITCODE.\" } }; Write-Output 'DNS-кэш успешно очищен.'",
-    "revert_cmd": "Write-Output 'DNS-кэш наполняется системой автоматически при обращении к сети.'",
-    "check_cmd": "$false"
-  },
-  {
-    "id": "network_disable_eee",
-    "title": "Отключение энергосбережения Ethernet (EEE)",
-    "description": "Выключает Energy-Efficient Ethernet / Green Ethernet на сетевых адаптерах, устраняя периодические скачки пинга и потери пакетов.",
-    "category": "Network",
-    "risk": "moderate",
-    "kind": "toggle",
-    "requires_reboot": false,
-    "apply_cmd": "$props = Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EEELinkAdvertisement','AdvancedEEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet|Энергосберег' }; if (-not $props) { Write-Output 'FORCEOPTI_SKIP:На сетевых адаптерах свойство Energy-Efficient Ethernet не обнаружено — пропуск без изменений.' } else { foreach ($prop in $props) { Set-NetAdapterAdvancedProperty -Name $prop.Name -RegistryKeyword $prop.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction Stop }; Write-Output 'Энергосбережение Ethernet (EEE) отключено.' }",
-    "revert_cmd": "$props = Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EEELinkAdvertisement','AdvancedEEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet|Энергосберег' }; if (-not $props) { throw 'На сетевых адаптерах свойство Energy-Efficient Ethernet не обнаружено.' }; foreach ($prop in $props) { Set-NetAdapterAdvancedProperty -Name $prop.Name -RegistryKeyword $prop.RegistryKeyword -RegistryValue '1' -NoRestart -ErrorAction Stop }; Write-Output 'Энергосбережение Ethernet (EEE) включено обратно.'",
-    "check_cmd": "$props = @(Get-NetAdapterAdvancedProperty -ErrorAction SilentlyContinue | Where-Object { $_.RegistryKeyword -in @('*EEE','EEE','EEELinkAdvertisement','AdvancedEEE','EnergyEfficientEthernet','GreenEthernet') -or $_.DisplayName -match 'Energy[- ]Efficient|Green Ethernet|Энергосберег' }); ($props.Count -gt 0) -and (-not ($props | Where-Object { [string]$_.RegistryValue -ne '0' }))"
   },
   {
     "id": "cleanup_temp_and_dx_cache",

@@ -5,11 +5,17 @@ import { CleanerView } from "./components/CleanerView";
 import { ConsoleView } from "./components/ConsoleView";
 import { DashboardView } from "./components/DashboardView";
 import { PowerView } from "./components/PowerView";
+import { NetworkView } from "./components/NetworkView";
 import { NvidiaView } from "./components/NvidiaView";
+import { SettingsModal } from "./components/SettingsModal";
+import { SnowfallOverlay } from "./components/SnowfallOverlay";
 import { SystemView } from "./components/SystemView";
 import type { TelemetrySample } from "./components/TelemetryChart";
 import { Titlebar } from "./components/Titlebar";
-import { TweaksView } from "./components/TweaksView";
+import {
+  type TweakCategoryFilter,
+  TweaksView,
+} from "./components/TweaksView";
 import {
   type AutoBackupTrigger,
   classifyRestorePointLogLevel,
@@ -20,18 +26,22 @@ import {
 import {
   analyzeProcesses,
   applyAiPowerPlan,
+  applyNetworkTweak,
   applyNvidiaGamingPreset,
   applyNvidiaSetting,
   applyTweak,
   createRestorePoint,
   fetchProviderModels,
+  flushNetworkDns,
   getAiConfig,
   getAiPowerPlanState,
   getAiProviders,
+  getAppVersion,
   getBackupPrefs,
   getBackupStatus,
   getCpuTopology,
   getHardwareSpecs,
+  getNetworkOverview,
   getNvidiaAppPowerMode,
   getNvidiaStatus,
   getSystemStats,
@@ -39,6 +49,7 @@ import {
   getUiPrefs,
   isTauriRuntime,
   killSelectedProcesses,
+  openDataDir,
   openExternalUrl,
   openSystemRestore,
   pickGameExecutable,
@@ -49,11 +60,14 @@ import {
   restartAsAdmin,
   restoreNvidiaBaseline,
   revertAiPowerPlan,
+  revertNetworkTweak,
   revertTweak,
+  runNetworkPingTest,
   runSystemDiagnostics,
   saveAiConfig,
   saveBackupPrefs,
   saveUiPrefs,
+  setNetworkDnsPreset,
   setNvidiaAppPowerMode,
   testAiConnection,
   verifyTweaks,
@@ -72,10 +86,14 @@ import type {
   ConsoleLogEntry,
   ConsoleLogLevel,
   CpuTopology,
+  DnsPresetId,
   HardwareSpecs,
   KillProcessTarget,
   KillProcessesResult,
   NavTab,
+  NetworkOverview,
+  NetworkPingReport,
+  NetworkTweakItem,
   NvidiaActionResult,
   NvidiaAppPowerMode,
   NvidiaStatus,
@@ -84,6 +102,7 @@ import type {
   PresetProgress,
   SystemDiagnostics,
   SystemStats,
+  TweakCategory,
   TweakWithStatus,
   UiTheme,
 } from "./types/contract";
@@ -92,6 +111,28 @@ const MAX_HISTORY = 60;
 const MAX_LOGS = 200;
 const POLL_INTERVAL_MS = 1500;
 const TOAST_DURATION_MS = 4500;
+const EXTERNAL_ACTION_COOLDOWN_MS = 500;
+const WINTER_THEME_STORAGE_KEY = "forceopti_winter_theme";
+const LOGO_SNOWFLAKE_STORAGE_KEY = "forceopti_logo_snowflake";
+const TUTORIAL_URL = "https://forceopti.github.io/#guides";
+
+function loadInitialWinterTheme(): boolean {
+  try {
+    const stored = window.localStorage.getItem(WINTER_THEME_STORAGE_KEY);
+    if (stored === "false") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function loadInitialLogoSnowflake(): boolean {
+  try {
+    return window.localStorage.getItem(LOGO_SNOWFLAKE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 interface ToastState {
   id: string;
@@ -137,6 +178,11 @@ export default function App() {
   const [stats, setStats] = useState<SystemStats>(INITIAL_STATS);
   const [history, setHistory] = useState<TelemetrySample[]>([]);
   const [tweaks, setTweaks] = useState<TweakWithStatus[]>([]);
+  const [tweaksCategory, setTweaksCategory] =
+    useState<TweakCategoryFilter>("all");
+  const [skippedSafeIds, setSkippedSafeIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [tweaksLoading, setTweaksLoading] = useState(true);
   const [busyTweakIds, setBusyTweakIds] = useState<Set<string>>(
     () => new Set()
@@ -160,6 +206,8 @@ export default function App() {
     provider_models: {},
   });
   const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState("1.0.1");
   const [cleanerAnalyzing, setCleanerAnalyzing] = useState(false);
   const [cleanerKilling, setCleanerKilling] = useState(false);
   const [cleanerAnalysis, setCleanerAnalysis] =
@@ -170,6 +218,12 @@ export default function App() {
   );
   const [theme, setTheme] = useState<UiTheme>("dark");
   const [glass, setGlass] = useState(false);
+  const [winterTheme, setWinterTheme] = useState<boolean>(
+    loadInitialWinterTheme
+  );
+  const [showLogoSnowflake, setShowLogoSnowflake] = useState<boolean>(
+    loadInitialLogoSnowflake
+  );
   const [hardware, setHardware] = useState<HardwareSpecs | null>(null);
   const [cpuTopology, setCpuTopology] = useState<CpuTopology | null>(null);
   const [hardwareLoading, setHardwareLoading] = useState(false);
@@ -203,6 +257,26 @@ export default function App() {
     useState<NvidiaAppPowerMode | null>(null);
   const [nvidiaAppLoading, setNvidiaAppLoading] = useState(false);
   const [nvidiaAppBusy, setNvidiaAppBusy] = useState(false);
+  const [networkOverview, setNetworkOverview] =
+    useState<NetworkOverview | null>(null);
+  const [networkLoading, setNetworkLoading] = useState(false);
+  const [networkPingReport, setNetworkPingReport] =
+    useState<NetworkPingReport | null>(null);
+  const [networkPingBusy, setNetworkPingBusy] = useState(false);
+  const [networkPingError, setNetworkPingError] = useState<string | null>(null);
+  const [networkBusyTweakIds, setNetworkBusyTweakIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [networkRevertingAll, setNetworkRevertingAll] = useState(false);
+  const [networkFlushDnsBusy, setNetworkFlushDnsBusy] = useState(false);
+  const [networkFlushDnsStatus, setNetworkFlushDnsStatus] = useState<{
+    success: boolean;
+    text: string;
+  } | null>(null);
+  const [networkDnsPresetBusy, setNetworkDnsPresetBusy] = useState(false);
+  const [networkLastDnsCmd, setNetworkLastDnsCmd] = useState<string | null>(
+    null
+  );
   const [logs, setLogs] = useState<ConsoleLogEntry[]>([]);
   const [unreadError, setUnreadError] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -212,12 +286,28 @@ export default function App() {
   const pollInFlightRef = useRef(false);
   const presetRunningRef = useRef(false);
   const busyTweakIdsRef = useRef<Set<string>>(new Set());
+  const tweaksLoadingRef = useRef(false);
+  const tweaksVerifyingRef = useRef(false);
+  const restartBusyRef = useRef(false);
+  const hardwareLoadingRef = useRef(false);
+  const diagnosticsLoadingRef = useRef(false);
   const restoreBusyRef = useRef(false);
   const cleanerBusyRef = useRef(false);
   const powerPlanBusyRef = useRef(false);
   const nvidiaBusyRef = useRef(false);
   const nvidiaAppBusyRef = useRef(false);
   const nvidiaAppExeRef = useRef("cs2.exe");
+  const networkLoadingRef = useRef(false);
+  const networkRefreshSeqRef = useRef(0);
+  const networkPingBusyRef = useRef(false);
+  const networkBusyTweakIdsRef = useRef<Set<string>>(new Set());
+  const networkRevertingAllRef = useRef(false);
+  const networkFlushDnsBusyRef = useRef(false);
+  const networkDnsPresetBusyRef = useRef(false);
+  const externalUrlBusyRef = useRef(false);
+  const externalUrlTimerRef = useRef<number | null>(null);
+  const openDataDirBusyRef = useRef(false);
+  const openDataDirTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const toastTimerRef = useRef<number | null>(null);
   const backupPrefsRef = useRef<BackupPrefs>(DEFAULT_BACKUP_PREFS);
@@ -238,6 +328,12 @@ export default function App() {
       mountedRef.current = false;
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (externalUrlTimerRef.current !== null) {
+        window.clearTimeout(externalUrlTimerRef.current);
+      }
+      if (openDataDirTimerRef.current !== null) {
+        window.clearTimeout(openDataDirTimerRef.current);
       }
     };
   }, []);
@@ -319,6 +415,18 @@ export default function App() {
     }
   }, [appendLog, showToast]);
 
+  const refreshNetworkSilent = useCallback(async () => {
+    const seq = ++networkRefreshSeqRef.current;
+    try {
+      const overview = await getNetworkOverview();
+      if (mountedRef.current && seq === networkRefreshSeqRef.current) {
+        setNetworkOverview(overview);
+      }
+    } catch {
+      // ignore silent background refresh failures
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     let intervalId: number | null = null;
@@ -398,6 +506,13 @@ export default function App() {
   }, [theme, glass]);
 
   useEffect(() => {
+    void getAppVersion()
+      .then((ver) => {
+        if (mountedRef.current && ver) {
+          setAppVersion(ver);
+        }
+      })
+      .catch(() => {});
     void getUiPrefs()
       .then((prefs) => {
         if (mountedRef.current) {
@@ -538,6 +653,14 @@ export default function App() {
           setDiagnosticsLoading(false);
         }
       });
+    const startupNetSeq = ++networkRefreshSeqRef.current;
+    void getNetworkOverview()
+      .then((overview) => {
+        if (mountedRef.current && startupNetSeq === networkRefreshSeqRef.current) {
+          setNetworkOverview(overview);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const handleOpenDrawer = useCallback(() => {
@@ -802,8 +925,20 @@ export default function App() {
   const handleApplySafePreset = useCallback(async () => {
     if (presetRunningRef.current || busyTweakIdsRef.current.size > 0) return;
 
+    const hasUnchecked = tweaks.some(
+      (t) => t.kind === "toggle" && !t.status_checked
+    );
+    if (hasUnchecked) {
+      showToast(false, "Требуется сканирование состояния твиков");
+      return;
+    }
+
     const targets = tweaks.filter(
-      (t) => t.kind === "toggle" && t.risk === "safe" && !t.enabled
+      (t) =>
+        t.kind === "toggle" &&
+        t.risk === "safe" &&
+        !t.enabled &&
+        !skippedSafeIds.has(t.id)
     );
     if (targets.length === 0) return;
 
@@ -832,6 +967,13 @@ export default function App() {
           appendLog(actionLabel, durationMs, result);
           if (result.success) {
             succeeded += 1;
+            if (result.stderr.includes("DRIFT") && mountedRef.current) {
+              setSkippedSafeIds((prev) => {
+                const next = new Set(prev);
+                next.add(tweak.id);
+                return next;
+              });
+            }
           }
         } catch (error) {
           const durationMs = performance.now() - start;
@@ -866,24 +1008,58 @@ export default function App() {
         setPresetProgress(null);
       }
     }
-  }, [appendLog, ensureAutoBackup, loadTweaks, showToast, tweaks]);
+  }, [appendLog, ensureAutoBackup, loadTweaks, showToast, skippedSafeIds, tweaks]);
 
   const handleRevertAll = useCallback(async () => {
-    if (presetRunningRef.current || busyTweakIdsRef.current.size > 0) return;
+    if (
+      presetRunningRef.current ||
+      networkRevertingAllRef.current ||
+      busyTweakIdsRef.current.size > 0 ||
+      networkBusyTweakIdsRef.current.size > 0
+    ) {
+      return;
+    }
 
-    const targets = tweaks.filter(
-      (t) => t.kind === "toggle" && t.enabled && t.applied_by_app
+    const tweakTargets = tweaks.filter(
+      (t) =>
+        t.kind === "toggle" &&
+        t.enabled &&
+        t.applied_by_app &&
+        !t.is_pre_existing
     );
-    if (targets.length === 0) return;
+
+    let currentNetOverview = networkOverview;
+    if (!currentNetOverview) {
+      try {
+        currentNetOverview = await getNetworkOverview();
+        if (mountedRef.current) {
+          setNetworkOverview(currentNetOverview);
+        }
+      } catch {
+        currentNetOverview = null;
+      }
+    }
+
+    const networkTargets = (currentNetOverview?.tweaks ?? []).filter(
+      (t) => t.enabled && t.applied_by_app && !t.is_pre_existing
+    );
+
+    const totalTargets = tweakTargets.length + networkTargets.length;
+    if (totalTargets === 0) return;
 
     presetRunningRef.current = true;
     let succeeded = 0;
+    let stepIndex = 0;
 
     try {
-      for (let i = 0; i < targets.length; i += 1) {
+      for (const tweak of tweakTargets) {
         if (!mountedRef.current) break;
-        const tweak = targets[i];
-        setPresetProgress({ mode: "revert", current: i + 1, total: targets.length });
+        stepIndex += 1;
+        setPresetProgress({
+          mode: "revert",
+          current: stepIndex,
+          total: totalTargets,
+        });
         busyTweakIdsRef.current.add(tweak.id);
         setBusyTweakIds((prev) => {
           const next = new Set(prev);
@@ -921,11 +1097,56 @@ export default function App() {
         }
       }
 
-      await loadTweaks();
+      for (const netTweak of networkTargets) {
+        if (!mountedRef.current) break;
+        stepIndex += 1;
+        setPresetProgress({
+          mode: "revert",
+          current: stepIndex,
+          total: totalTargets,
+        });
+        networkBusyTweakIdsRef.current.add(netTweak.id);
+        setNetworkBusyTweakIds((prev) => {
+          const next = new Set(prev);
+          next.add(netTweak.id);
+          return next;
+        });
+
+        const actionLabel = `Откат всего (Сеть): ${netTweak.title}`;
+        const start = performance.now();
+
+        try {
+          const result = await revertNetworkTweak(netTweak.id);
+          const durationMs = performance.now() - start;
+          appendLog(actionLabel, durationMs, result);
+          if (result.success) {
+            succeeded += 1;
+          }
+        } catch (error) {
+          const durationMs = performance.now() - start;
+          appendLog(actionLabel, durationMs, {
+            success: false,
+            stdout: "",
+            stderr: toErrorMessage(error),
+            executed_cmd: netTweak.revert_cmd,
+          });
+        } finally {
+          networkBusyTweakIdsRef.current.delete(netTweak.id);
+          if (mountedRef.current) {
+            setNetworkBusyTweakIds((prev) => {
+              const next = new Set(prev);
+              next.delete(netTweak.id);
+              return next;
+            });
+          }
+        }
+      }
+
+      await Promise.all([loadTweaks(), refreshNetworkSilent()]);
       if (mountedRef.current) {
         showToast(
-          succeeded === targets.length,
-          `Откат завершён: ${succeeded} из ${targets.length}`
+          succeeded === totalTargets,
+          `Откат завершён: ${succeeded} из ${totalTargets}`
         );
       }
     } finally {
@@ -934,10 +1155,18 @@ export default function App() {
         setPresetProgress(null);
       }
     }
-  }, [appendLog, loadTweaks, showToast, tweaks]);
+  }, [
+    appendLog,
+    loadTweaks,
+    networkOverview,
+    refreshNetworkSilent,
+    showToast,
+    tweaks,
+  ]);
 
   const handleRescanSystem = useCallback(async () => {
-    if (tweaksLoading) return;
+    if (tweaksLoadingRef.current) return;
+    tweaksLoadingRef.current = true;
     setTweaksLoading(true);
     const start = performance.now();
     try {
@@ -945,6 +1174,8 @@ export default function App() {
       const durationMs = performance.now() - start;
       if (mountedRef.current) {
         setTweaks(data);
+        setSkippedSafeIds(new Set());
+        void refreshNetworkSilent();
         appendLog("Сканирование ПК", durationMs, {
           success: true,
           stdout: `Проверено твиков: ${data.length}`,
@@ -965,14 +1196,16 @@ export default function App() {
         showToast(false, "Не удалось просканировать систему");
       }
     } finally {
+      tweaksLoadingRef.current = false;
       if (mountedRef.current) {
         setTweaksLoading(false);
       }
     }
-  }, [appendLog, showToast, tweaksLoading]);
+  }, [appendLog, refreshNetworkSilent, showToast]);
 
   const handleRefreshBaseline = useCallback(async () => {
-    if (tweaksLoading || presetRunningRef.current) return;
+    if (tweaksLoadingRef.current || presetRunningRef.current) return;
+    tweaksLoadingRef.current = true;
     setTweaksLoading(true);
     const start = performance.now();
     try {
@@ -980,6 +1213,8 @@ export default function App() {
       const durationMs = performance.now() - start;
       if (mountedRef.current) {
         setTweaks(data);
+        setSkippedSafeIds(new Set());
+        void refreshNetworkSilent();
         const preCount = data.filter((t) => t.is_pre_existing).length;
         appendLog("Обновление базового снимка", durationMs, {
           success: true,
@@ -1001,11 +1236,12 @@ export default function App() {
         showToast(false, "Не удалось обновить базовый снимок");
       }
     } finally {
+      tweaksLoadingRef.current = false;
       if (mountedRef.current) {
         setTweaksLoading(false);
       }
     }
-  }, [appendLog, showToast, tweaksLoading]);
+  }, [appendLog, refreshNetworkSilent, showToast]);
 
   const handleSaveAiConfig = useCallback(
     async (config: AiConfig): Promise<boolean> => {
@@ -1077,13 +1313,55 @@ export default function App() {
   );
 
   const handleOpenExternalUrl = useCallback(
-    (url: string) => {
-      void openExternalUrl(url).catch((error) => {
+    async (url: string): Promise<void> => {
+      if (externalUrlBusyRef.current) return;
+      externalUrlBusyRef.current = true;
+      try {
+        await openExternalUrl(url);
+      } catch (error) {
         showToast(false, toErrorMessage(error));
-      });
+      } finally {
+        if (externalUrlTimerRef.current !== null) {
+          window.clearTimeout(externalUrlTimerRef.current);
+        }
+        externalUrlTimerRef.current = window.setTimeout(() => {
+          externalUrlBusyRef.current = false;
+          externalUrlTimerRef.current = null;
+        }, EXTERNAL_ACTION_COOLDOWN_MS);
+      }
     },
     [showToast]
   );
+
+  const handleOpenDataDir = useCallback(async (): Promise<void> => {
+    if (openDataDirBusyRef.current) return;
+    openDataDirBusyRef.current = true;
+    try {
+      await openDataDir();
+    } catch (error) {
+      const msg = toErrorMessage(error);
+      appendLog(
+        "Открытие папки данных",
+        0,
+        {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "open_data_dir",
+        },
+        "warn"
+      );
+      showToast(false, msg);
+    } finally {
+      if (openDataDirTimerRef.current !== null) {
+        window.clearTimeout(openDataDirTimerRef.current);
+      }
+      openDataDirTimerRef.current = window.setTimeout(() => {
+        openDataDirBusyRef.current = false;
+        openDataDirTimerRef.current = null;
+      }, EXTERNAL_ACTION_COOLDOWN_MS);
+    }
+  }, [appendLog, showToast]);
 
   const handleAnalyzeProcesses = useCallback(async () => {
     if (cleanerBusyRef.current) return;
@@ -1257,7 +1535,8 @@ export default function App() {
     ]);
 
   const handleRestartAsAdmin = useCallback(async () => {
-    if (restartBusy || stats.is_admin) return;
+    if (restartBusyRef.current || stats.is_admin) return;
+    restartBusyRef.current = true;
     setRestartBusy(true);
     const start = performance.now();
 
@@ -1274,11 +1553,12 @@ export default function App() {
       });
       showToast(false, "Не удалось перезапустить от имени администратора");
     } finally {
+      restartBusyRef.current = false;
       if (mountedRef.current) {
         setRestartBusy(false);
       }
     }
-  }, [appendLog, restartBusy, showToast, stats.is_admin]);
+  }, [appendLog, showToast, stats.is_admin]);
 
   const handleCreateRestorePoint = useCallback(async () => {
     if (restoreBusyRef.current) return;
@@ -1403,8 +1683,33 @@ export default function App() {
     [showToast, theme]
   );
 
+  const handleToggleWinterTheme = useCallback((nextEnabled: boolean) => {
+    setWinterTheme(nextEnabled);
+    try {
+      window.localStorage.setItem(
+        WINTER_THEME_STORAGE_KEY,
+        String(nextEnabled)
+      );
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  const handleToggleLogoSnowflake = useCallback((nextEnabled: boolean) => {
+    setShowLogoSnowflake(nextEnabled);
+    try {
+      window.localStorage.setItem(
+        LOGO_SNOWFLAKE_STORAGE_KEY,
+        String(nextEnabled)
+      );
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
   const handleRefreshHardware = useCallback(async () => {
-    if (hardwareLoading) return;
+    if (hardwareLoadingRef.current) return;
+    hardwareLoadingRef.current = true;
     setHardwareLoading(true);
     setHardwareError(null);
     const start = performance.now();
@@ -1438,14 +1743,16 @@ export default function App() {
         });
       }
     } finally {
+      hardwareLoadingRef.current = false;
       if (mountedRef.current) {
         setHardwareLoading(false);
       }
     }
-  }, [appendLog, hardwareLoading]);
+  }, [appendLog]);
 
   const handleRunDiagnostics = useCallback(async () => {
-    if (diagnosticsLoading) return;
+    if (diagnosticsLoadingRef.current) return;
+    diagnosticsLoadingRef.current = true;
     void getBackupPrefs()
       .then((prefs) => {
         if (mountedRef.current) {
@@ -1500,14 +1807,22 @@ export default function App() {
         });
       }
     } finally {
+      diagnosticsLoadingRef.current = false;
       if (mountedRef.current) {
         setDiagnosticsLoading(false);
       }
     }
-  }, [appendLog, diagnosticsLoading]);
+  }, [appendLog]);
 
   const handleVerifyTweaks = useCallback(async () => {
-    if (tweaksVerifying || tweaksLoading || presetRunningRef.current) return;
+    if (
+      tweaksVerifyingRef.current ||
+      tweaksLoadingRef.current ||
+      presetRunningRef.current
+    ) {
+      return;
+    }
+    tweaksVerifyingRef.current = true;
     setTweaksVerifying(true);
     const start = performance.now();
     try {
@@ -1556,11 +1871,12 @@ export default function App() {
         showToast(false, "Не удалось выполнить проверку");
       }
     } finally {
+      tweaksVerifyingRef.current = false;
       if (mountedRef.current) {
         setTweaksVerifying(false);
       }
     }
-  }, [appendLog, showToast, tweaksLoading, tweaksVerifying]);
+  }, [appendLog, showToast]);
 
   const handleProposeOfflinePowerPlan = useCallback(
     async (goal: PowerPlanGoal) => {
@@ -2055,10 +2371,360 @@ export default function App() {
     });
   }, [runNvidiaMutation]);
 
+  const handleRefreshNetwork = useCallback(async () => {
+    if (networkLoadingRef.current) return;
+    networkLoadingRef.current = true;
+    const seq = ++networkRefreshSeqRef.current;
+    setNetworkLoading(true);
+    const start = performance.now();
+    try {
+      const data = await getNetworkOverview();
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        if (seq === networkRefreshSeqRef.current) {
+          setNetworkOverview(data);
+        }
+        const summary = data.adapter
+          ? `${data.adapter.name} (${data.adapter.connection_type}, ${data.adapter.link_speed})`
+          : data.adapter_error || "Активный адаптер не обнаружен";
+        appendLog(
+          "Диагностика сети",
+          durationMs,
+          {
+            success: Boolean(data.adapter),
+            stdout: data.adapter ? summary : "",
+            stderr: data.adapter ? "" : summary,
+            executed_cmd: "get_network_overview",
+          },
+          data.adapter ? "ok" : "warn"
+        );
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        appendLog("Диагностика сети", durationMs, {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "get_network_overview",
+        });
+        showToast(false, "Не удалось выполнить диагностику сети");
+      }
+    } finally {
+      networkLoadingRef.current = false;
+      if (mountedRef.current) {
+        setNetworkLoading(false);
+      }
+    }
+  }, [appendLog, showToast]);
+
+  useEffect(() => {
+    if (activeTab === "network" && !networkOverview && !networkLoadingRef.current) {
+      void handleRefreshNetwork();
+    }
+  }, [activeTab, handleRefreshNetwork, networkOverview]);
+
+  const handleRunPingTest = useCallback(async () => {
+    if (networkPingBusyRef.current) return;
+    networkPingBusyRef.current = true;
+    setNetworkPingBusy(true);
+    setNetworkPingError(null);
+    const start = performance.now();
+    try {
+      const report = await runNetworkPingTest();
+      const durationMs = performance.now() - start;
+      if (mountedRef.current) {
+        setNetworkPingReport(report);
+        const avgText =
+          report.avg_ms !== null ? `${report.avg_ms.toFixed(1)} ms` : "н/д";
+        const jitterText =
+          report.jitter_ms !== null
+            ? `${report.jitter_ms.toFixed(1)} ms`
+            : "н/д";
+        const summary = `Пинг: ${avgText}, джиттер: ${jitterText}, потери: ${report.loss_percent.toFixed(1)}%`;
+        const isLocalTun =
+          Boolean(report.local_tun_reply) ||
+          (report.avg_ms !== null && report.avg_ms < 1.0);
+        const warnNote = isLocalTun
+          ? "Локальный ответ (<1 ms) — активен VPN/TUN. Отключите VPN для замера реального пинга провайдера."
+          : report.has_warning
+            ? "Обнаружены потери пакетов или повышенный джиттер (>15 ms)."
+            : "";
+        appendLog(
+          "Тест пинга и джиттера (1.1.1.1 / 8.8.8.8)",
+          durationMs,
+          {
+            success: true,
+            stdout: summary,
+            stderr: warnNote,
+            executed_cmd: "run_network_ping_test(1.1.1.1, 8.8.8.8, count=10)",
+          },
+          isLocalTun || report.has_warning ? "warn" : "ok"
+        );
+      }
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      if (mountedRef.current) {
+        setNetworkPingError(msg);
+        appendLog("Тест пинга и джиттера", durationMs, {
+          success: false,
+          stdout: "",
+          stderr: msg,
+          executed_cmd: "run_network_ping_test",
+        });
+      }
+    } finally {
+      networkPingBusyRef.current = false;
+      if (mountedRef.current) {
+        setNetworkPingBusy(false);
+      }
+    }
+  }, [appendLog]);
+
+  const runSingleNetworkTweakAction = useCallback(
+    async (tweak: NetworkTweakItem, mode: "apply" | "revert") => {
+      if (
+        networkBusyTweakIdsRef.current.has(tweak.id) ||
+        presetRunningRef.current ||
+        networkRevertingAllRef.current
+      ) {
+        return;
+      }
+      networkBusyTweakIdsRef.current.add(tweak.id);
+      setNetworkBusyTweakIds((prev) => {
+        const next = new Set(prev);
+        next.add(tweak.id);
+        return next;
+      });
+
+      const isReverting = mode === "revert";
+      const actionLabel = isReverting
+        ? `Сеть · Откат: ${tweak.title}`
+        : `Сеть · Применение: ${tweak.title}`;
+      const start = performance.now();
+
+      try {
+        if (!isReverting) {
+          await ensureAutoBackup("tweak");
+        }
+        const res = isReverting
+          ? await revertNetworkTweak(tweak.id)
+          : await applyNetworkTweak(tweak.id);
+        const durationMs = performance.now() - start;
+        appendLog(actionLabel, durationMs, res);
+        if (res.success) {
+          showToast(
+            true,
+            isReverting ? `Откачено: ${tweak.title}` : `Применено: ${tweak.title}`
+          );
+        } else {
+          showToast(false, `Ошибка команды: ${tweak.title}`);
+        }
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        appendLog(actionLabel, durationMs, {
+          success: false,
+          stdout: "",
+          stderr: toErrorMessage(error),
+          executed_cmd: isReverting ? tweak.revert_cmd : tweak.apply_cmd,
+        });
+        showToast(false, `Ошибка команды: ${tweak.title}`);
+      } finally {
+        await refreshNetworkSilent();
+        networkBusyTweakIdsRef.current.delete(tweak.id);
+        if (mountedRef.current) {
+          setNetworkBusyTweakIds((prev) => {
+            const next = new Set(prev);
+            next.delete(tweak.id);
+            return next;
+          });
+        }
+      }
+    },
+    [appendLog, ensureAutoBackup, refreshNetworkSilent, showToast]
+  );
+
+  const handleToggleNetworkTweak = useCallback(
+    async (tweak: NetworkTweakItem) => {
+      await runSingleNetworkTweakAction(
+        tweak,
+        tweak.enabled ? "revert" : "apply"
+      );
+    },
+    [runSingleNetworkTweakAction]
+  );
+
+  const handleRevertNetworkTweak = useCallback(
+    async (tweak: NetworkTweakItem) => {
+      await runSingleNetworkTweakAction(tweak, "revert");
+    },
+    [runSingleNetworkTweakAction]
+  );
+
+  const handleRevertAllNetworkTweaks = useCallback(async () => {
+    if (
+      networkRevertingAllRef.current ||
+      presetRunningRef.current ||
+      networkBusyTweakIdsRef.current.size > 0
+    ) {
+      return;
+    }
+
+    const targets = (networkOverview?.tweaks ?? []).filter(
+      (t) => t.enabled && t.applied_by_app && !t.is_pre_existing
+    );
+    if (targets.length === 0) return;
+
+    networkRevertingAllRef.current = true;
+    setNetworkRevertingAll(true);
+    let succeeded = 0;
+
+    try {
+      for (const tweak of targets) {
+        if (!mountedRef.current) break;
+        networkBusyTweakIdsRef.current.add(tweak.id);
+        setNetworkBusyTweakIds((prev) => {
+          const next = new Set(prev);
+          next.add(tweak.id);
+          return next;
+        });
+
+        const actionLabel = `Сеть · Откат к baseline: ${tweak.title}`;
+        const start = performance.now();
+
+        try {
+          const res = await revertNetworkTweak(tweak.id);
+          const durationMs = performance.now() - start;
+          appendLog(actionLabel, durationMs, res);
+          if (res.success) {
+            succeeded += 1;
+          }
+        } catch (error) {
+          const durationMs = performance.now() - start;
+          appendLog(actionLabel, durationMs, {
+            success: false,
+            stdout: "",
+            stderr: toErrorMessage(error),
+            executed_cmd: tweak.revert_cmd,
+          });
+        } finally {
+          networkBusyTweakIdsRef.current.delete(tweak.id);
+          if (mountedRef.current) {
+            setNetworkBusyTweakIds((prev) => {
+              const next = new Set(prev);
+              next.delete(tweak.id);
+              return next;
+            });
+          }
+        }
+      }
+
+      await refreshNetworkSilent();
+      if (mountedRef.current) {
+        showToast(
+          succeeded === targets.length,
+          `Сетевые твики откачены: ${succeeded} из ${targets.length}`
+        );
+      }
+    } finally {
+      networkRevertingAllRef.current = false;
+      if (mountedRef.current) {
+        setNetworkRevertingAll(false);
+      }
+    }
+  }, [appendLog, networkOverview, refreshNetworkSilent, showToast]);
+
+  const handleFlushNetworkDns = useCallback(async () => {
+    if (networkFlushDnsBusyRef.current) return;
+    networkFlushDnsBusyRef.current = true;
+    setNetworkFlushDnsBusy(true);
+    const start = performance.now();
+    try {
+      const res = await flushNetworkDns();
+      const durationMs = performance.now() - start;
+      appendLog("Сброс DNS-кэша (ipconfig /flushdns)", durationMs, res);
+      const text = res.success
+        ? "DNS-кэш очищен"
+        : res.stderr || "Ошибка сброса DNS";
+      if (mountedRef.current) {
+        setNetworkFlushDnsStatus({ success: res.success, text });
+      }
+      showToast(res.success, res.success ? "DNS-кэш успешно очищен" : text);
+    } catch (error) {
+      const durationMs = performance.now() - start;
+      const msg = toErrorMessage(error);
+      appendLog("Сброс DNS-кэша (ipconfig /flushdns)", durationMs, {
+        success: false,
+        stdout: "",
+        stderr: msg,
+        executed_cmd: "ipconfig /flushdns",
+      });
+      if (mountedRef.current) {
+        setNetworkFlushDnsStatus({ success: false, text: msg });
+      }
+      showToast(false, "Не удалось сбросить DNS-кэш");
+    } finally {
+      networkFlushDnsBusyRef.current = false;
+      if (mountedRef.current) {
+        setNetworkFlushDnsBusy(false);
+      }
+    }
+  }, [appendLog, showToast]);
+
+  const handleSelectNetworkDnsPreset = useCallback(
+    async (preset: DnsPresetId) => {
+      if (networkDnsPresetBusyRef.current) return;
+      networkDnsPresetBusyRef.current = true;
+      setNetworkDnsPresetBusy(true);
+      const presetLabel =
+        preset === "cloudflare"
+          ? "Cloudflare (1.1.1.1)"
+          : preset === "google"
+            ? "Google (8.8.8.8)"
+            : "Авто (DHCP)";
+      const start = performance.now();
+      try {
+        const res = await setNetworkDnsPreset(preset);
+        const durationMs = performance.now() - start;
+        appendLog(`Смена DNS: ${presetLabel}`, durationMs, res);
+        if (mountedRef.current && res.executed_cmd) {
+          setNetworkLastDnsCmd(res.executed_cmd);
+        }
+        showToast(
+          res.success,
+          res.success
+            ? `DNS переключён: ${presetLabel}`
+            : `Ошибка смены DNS (${presetLabel})`
+        );
+      } catch (error) {
+        const durationMs = performance.now() - start;
+        appendLog(`Смена DNS: ${presetLabel}`, durationMs, {
+          success: false,
+          stdout: "",
+          stderr: toErrorMessage(error),
+          executed_cmd: `set_network_dns_preset(${preset})`,
+        });
+        showToast(false, `Не удалось переключить DNS (${presetLabel})`);
+      } finally {
+        await refreshNetworkSilent();
+        networkDnsPresetBusyRef.current = false;
+        if (mountedRef.current) {
+          setNetworkDnsPresetBusy(false);
+        }
+      }
+    },
+    [appendLog, refreshNetworkSilent, showToast]
+  );
+
   const toggleTweaks = tweaks.filter((t) => t.kind === "toggle");
-  const driftCount = toggleTweaks.filter(
+  const networkDriftCount = (networkOverview?.tweaks ?? []).filter(
     (t) => t.verify_status === "DRIFT"
   ).length;
+  const driftCount =
+    toggleTweaks.filter((t) => t.verify_status === "DRIFT").length +
+    networkDriftCount;
   const activePreset = aiProviders.find(
     (p) => p.id === (aiConfig.provider_id || "gemini")
   );
@@ -2079,14 +2745,12 @@ export default function App() {
         onSelectTab={setActiveTab}
         isAdmin={stats.is_admin}
         driftCount={driftCount}
-        isAiConfigured={isAiConfigured}
         restoreBusy={restoreBusy}
-        theme={theme}
-        glass={glass}
-        onChangeTheme={handleChangeTheme}
-        onToggleGlass={handleToggleGlass}
+        winterTheme={winterTheme}
+        showLogoSnowflake={showLogoSnowflake}
         onCreateRestorePoint={() => void handleCreateRestorePoint()}
-        onOpenApiConfig={() => setApiModalOpen(true)}
+        onOpenTutorial={() => void handleOpenExternalUrl(TUTORIAL_URL)}
+        onOpenSettings={() => setSettingsModalOpen(true)}
         isPreviewMode={previewMode}
       />
 
@@ -2103,12 +2767,21 @@ export default function App() {
               stats={stats}
               history={history}
               tweaks={tweaks}
+              networkOverview={networkOverview}
               tweaksLoading={tweaksLoading}
+              tweaksBusy={busyTweakIds.size > 0}
+              skippedSafeIds={skippedSafeIds}
+              presetProgress={presetProgress}
               lastLog={lastLog}
               restartBusy={restartBusy}
               onRestartAsAdmin={() => void handleRestartAsAdmin()}
+              onApplySafePreset={() => void handleApplySafePreset()}
               onRescanSystem={() => void handleRescanSystem()}
-              onNavigateTweaks={() => setActiveTab("tweaks")}
+              onNavigateTweaks={(category?: TweakCategory) => {
+                setTweaksCategory(category ?? "all");
+                setActiveTab("tweaks");
+              }}
+              onNavigateNetwork={() => setActiveTab("network")}
               onOpenConsoleDrawer={handleOpenDrawer}
             />
           ) : null}
@@ -2137,9 +2810,14 @@ export default function App() {
           {activeTab === "tweaks" ? (
             <TweaksView
               tweaks={tweaks}
+              networkTweaks={networkOverview?.tweaks ?? []}
               loading={tweaksLoading}
               verifying={tweaksVerifying}
               busyIds={busyTweakIds}
+              anyNetworkBusy={networkBusyTweakIds.size > 0 || networkRevertingAll}
+              skippedSafeIds={skippedSafeIds}
+              activeCategory={tweaksCategory}
+              onSelectCategory={setTweaksCategory}
               isAdmin={stats.is_admin}
               hardware={hardware}
               actionResults={actionResults}
@@ -2198,6 +2876,38 @@ export default function App() {
               onApplySetting={handleApplyNvidiaSetting}
               onApplyPreset={handleApplyNvidiaPreset}
               onRestoreBaseline={handleRestoreNvidiaBaseline}
+            />
+          ) : null}
+
+          {activeTab === "network" ? (
+            <NetworkView
+              overview={networkOverview}
+              loading={networkLoading}
+              pingReport={networkPingReport}
+              pingBusy={networkPingBusy}
+              pingError={networkPingError}
+              busyTweakIds={networkBusyTweakIds}
+              revertingAllNetwork={networkRevertingAll}
+              flushDnsBusy={networkFlushDnsBusy}
+              flushDnsStatus={networkFlushDnsStatus}
+              dnsPresetBusy={networkDnsPresetBusy}
+              lastDnsCmd={networkLastDnsCmd}
+              isAdmin={stats.is_admin}
+              onRefreshNetwork={() => void handleRefreshNetwork()}
+              onRunPingTest={() => void handleRunPingTest()}
+              onToggleNetworkTweak={(tweak) =>
+                void handleToggleNetworkTweak(tweak)
+              }
+              onRevertNetworkTweak={(tweak) =>
+                void handleRevertNetworkTweak(tweak)
+              }
+              onRevertAllNetworkTweaks={() =>
+                void handleRevertAllNetworkTweaks()
+              }
+              onFlushDns={() => void handleFlushNetworkDns()}
+              onSelectDnsPreset={(preset) =>
+                void handleSelectNetworkDnsPreset(preset)
+              }
             />
           ) : null}
 
@@ -2340,8 +3050,29 @@ export default function App() {
         onSaveAiConfig={handleSaveAiConfig}
         onTestConnection={handleTestAiConnection}
         onFetchModels={handleFetchProviderModels}
+        onOpenExternalUrl={(url) => void handleOpenExternalUrl(url)}
+      />
+
+      <SettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        appVersion={appVersion}
+        theme={theme}
+        glass={glass}
+        winterTheme={winterTheme}
+        showLogoSnowflake={showLogoSnowflake}
+        isAiConfigured={isAiConfigured}
+        aiProviderLabel={activePreset?.short_name ?? aiConfig.provider_id}
+        onChangeTheme={handleChangeTheme}
+        onToggleGlass={handleToggleGlass}
+        onToggleWinterTheme={handleToggleWinterTheme}
+        onToggleLogoSnowflake={handleToggleLogoSnowflake}
+        onOpenApiConfig={() => setApiModalOpen(true)}
+        onOpenDataDir={handleOpenDataDir}
         onOpenExternalUrl={handleOpenExternalUrl}
       />
+
+      <SnowfallOverlay enabled={winterTheme} theme={theme} />
     </div>
   );
 }

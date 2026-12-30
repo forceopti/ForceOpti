@@ -288,7 +288,7 @@ fn build_process_groups(entries: &[ProcessEntry], self_pid: u32) -> Vec<ProcessG
         .filter(|g| g.memory_bytes >= min_bytes)
         .collect();
 
-    groups.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
+    groups.sort_by_key(|a| std::cmp::Reverse(a.memory_bytes));
     groups.truncate(MAX_GROUPS);
     groups
 }

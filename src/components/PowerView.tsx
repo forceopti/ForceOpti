@@ -9,6 +9,7 @@ import {
   Snowflake,
   Zap,
 } from "lucide-react";
+import { normalizeModelId } from "../lib/modelFilter";
 import type {
   AiConfig,
   AiPowerPlanProposal,
@@ -75,10 +76,6 @@ const GOALS: GoalMeta[] = [
   },
 ];
 
-function formatModelName(raw: string): string {
-  return raw.trim().replace(/^models\//i, "");
-}
-
 function formatPowerRowTitle(
   titleRu: string,
   arch: string | undefined
@@ -132,8 +129,8 @@ export function PowerView({
   const isKeyMissing =
     activePreset.requires_key && aiConfig.api_key.trim().length === 0;
   const displayModel =
-    formatModelName(aiConfig.model) ||
-    formatModelName(activePreset.default_model) ||
+    normalizeModelId(aiConfig.model) ||
+    normalizeModelId(activePreset.default_model) ||
     "Модель не выбрана";
   const isDesktop =
     topology?.form_factor === "desktop" || specs?.device_type === "Desktop";

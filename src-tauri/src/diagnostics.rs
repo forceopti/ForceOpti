@@ -371,9 +371,7 @@ pub fn is_h610_chipset(board_product: &str) -> bool {
             continue;
         }
         let after = i + 4;
-        let right_ok = if after >= bytes.len() {
-            true
-        } else if !bytes[after].is_ascii_alphanumeric() {
+        let right_ok = if after >= bytes.len() || !bytes[after].is_ascii_alphanumeric() {
             true
         } else if matches!(bytes[after], b'm' | b'M' | b'i' | b'I') {
             after + 1 >= bytes.len() || !bytes[after + 1].is_ascii_alphanumeric()

@@ -66,6 +66,8 @@ pub struct BaselineStore {
     pub created_at: String,
     pub pre_existing_ids: Vec<String>,
     pub applied_by_app_ids: Vec<String>,
+    #[serde(default)]
+    pub network_baseline_initialized: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -483,4 +485,81 @@ pub struct NvidiaAppPowerActionResult {
     pub message_ru: String,
     pub app_mode: NvidiaAppPowerMode,
     pub status: NvidiaStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkAdapterInfo {
+    pub name: String,
+    pub interface_description: String,
+    pub interface_index: u32,
+    pub connection_type: String,
+    pub link_speed: String,
+    pub driver_version: String,
+    pub driver_date: Option<String>,
+    pub driver_age_years: Option<f32>,
+    pub driver_outdated: bool,
+    pub eee_enabled: Option<bool>,
+    pub power_saving_enabled: Option<bool>,
+    pub power_saving_detail_ru: String,
+    pub power_saving_risk: bool,
+    pub dns_servers: Vec<String>,
+    pub dns_preset: String,
+    pub is_dhcp_dns: bool,
+    #[serde(default)]
+    pub vpn_tun_active: bool,
+    #[serde(default)]
+    pub vpn_tun_adapter: Option<String>,
+    pub scanned_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PingTargetResult {
+    pub host: String,
+    pub label: String,
+    pub sent: u32,
+    pub received: u32,
+    pub loss_percent: f32,
+    pub avg_ms: Option<f32>,
+    pub min_ms: Option<f32>,
+    pub max_ms: Option<f32>,
+    pub jitter_ms: Option<f32>,
+    pub warning: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkPingReport {
+    pub tested_at: String,
+    pub avg_ms: Option<f32>,
+    pub jitter_ms: Option<f32>,
+    pub loss_percent: f32,
+    pub has_warning: bool,
+    #[serde(default)]
+    pub local_tun_reply: bool,
+    pub targets: Vec<PingTargetResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkTweakItem {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub risk: String,
+    pub enabled: bool,
+    pub status_checked: bool,
+    pub status_error: Option<String>,
+    #[serde(default)]
+    pub is_pre_existing: bool,
+    #[serde(default)]
+    pub applied_by_app: bool,
+    pub verify_status: VerifyStatus,
+    pub apply_cmd: String,
+    pub revert_cmd: String,
+    pub check_cmd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkOverview {
+    pub adapter: Option<NetworkAdapterInfo>,
+    pub adapter_error: Option<String>,
+    pub tweaks: Vec<NetworkTweakItem>,
 }

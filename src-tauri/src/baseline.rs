@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
@@ -10,6 +11,7 @@ use serde::de::DeserializeOwned;
 use crate::models::{BaselineStore, UiPrefs};
 
 static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+static BASELINE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum JsonLoadOutcome<T> {
@@ -172,7 +174,16 @@ pub fn load_baseline_checked_from(path: &Path) -> JsonLoadOutcome<BaselineStore>
 }
 
 pub fn load_baseline_checked() -> JsonLoadOutcome<BaselineStore> {
+    let _guard = BASELINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     load_baseline_checked_from(&baseline_path())
+}
+
+pub fn needs_baseline_creation() -> bool {
+    let _guard = BASELINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    matches!(
+        load_baseline_checked_from(&baseline_path()),
+        JsonLoadOutcome::NotFound
+    )
 }
 
 pub fn load_baseline() -> Option<BaselineStore> {
@@ -189,9 +200,10 @@ pub fn save_baseline_to(path: &Path, store: &BaselineStore) -> Result<(), String
         .map_err(|err| format!("Не удалось сохранить baseline.json: {err}"))
 }
 
-pub fn apply_scan_to_store(
+pub fn apply_scan_to_store_with_network(
     existing: Option<BaselineStore>,
     enabled_toggle_ids: &[String],
+    network_baseline_initialized: bool,
     force_reset: bool,
 ) -> (BaselineStore, bool) {
     if !force_reset {
@@ -208,17 +220,33 @@ pub fn apply_scan_to_store(
         created_at: utc_now_iso(),
         pre_existing_ids: pre_existing,
         applied_by_app_ids: Vec::new(),
+        network_baseline_initialized,
     };
     (store, true)
 }
 
-pub fn sync_baseline_with_scan_at(
+#[cfg(test)]
+pub fn apply_scan_to_store(
+    existing: Option<BaselineStore>,
+    enabled_toggle_ids: &[String],
+    force_reset: bool,
+) -> (BaselineStore, bool) {
+    apply_scan_to_store_with_network(existing, enabled_toggle_ids, false, force_reset)
+}
+
+pub fn sync_baseline_with_scan_with_network_at(
     path: &Path,
     enabled_toggle_ids: &[String],
+    network_baseline_initialized: bool,
     force_reset: bool,
 ) -> Result<BaselineStore, String> {
     if force_reset {
-        let (store, _) = apply_scan_to_store(None, enabled_toggle_ids, true);
+        let (store, _) = apply_scan_to_store_with_network(
+            None,
+            enabled_toggle_ids,
+            network_baseline_initialized,
+            true,
+        );
         save_baseline_to(path, &store)?;
         return Ok(store);
     }
@@ -226,7 +254,12 @@ pub fn sync_baseline_with_scan_at(
     match load_baseline_checked_from(path) {
         JsonLoadOutcome::Loaded(store) => Ok(store),
         JsonLoadOutcome::NotFound => {
-            let (store, _) = apply_scan_to_store(None, enabled_toggle_ids, false);
+            let (store, _) = apply_scan_to_store_with_network(
+                None,
+                enabled_toggle_ids,
+                network_baseline_initialized,
+                false,
+            );
             save_baseline_to(path, &store)?;
             Ok(store)
         }
@@ -239,11 +272,73 @@ pub fn sync_baseline_with_scan_at(
     }
 }
 
+#[cfg(test)]
+pub fn sync_baseline_with_scan_at(
+    path: &Path,
+    enabled_toggle_ids: &[String],
+    force_reset: bool,
+) -> Result<BaselineStore, String> {
+    sync_baseline_with_scan_with_network_at(path, enabled_toggle_ids, false, force_reset)
+}
+
+pub fn sync_baseline_with_scan_with_network(
+    enabled_toggle_ids: &[String],
+    network_baseline_initialized: bool,
+    force_reset: bool,
+) -> Result<BaselineStore, String> {
+    let _guard = BASELINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    sync_baseline_with_scan_with_network_at(
+        &baseline_path(),
+        enabled_toggle_ids,
+        network_baseline_initialized,
+        force_reset,
+    )
+}
+
 pub fn sync_baseline_with_scan(
     enabled_toggle_ids: &[String],
     force_reset: bool,
 ) -> Result<BaselineStore, String> {
-    sync_baseline_with_scan_at(&baseline_path(), enabled_toggle_ids, force_reset)
+    sync_baseline_with_scan_with_network(enabled_toggle_ids, false, force_reset)
+}
+
+pub fn merge_network_baseline_at(
+    path: &Path,
+    enabled_network_ids: &[String],
+) -> Result<Option<BaselineStore>, String> {
+    match load_baseline_checked_from(path) {
+        JsonLoadOutcome::Loaded(mut store) => {
+            if store.network_baseline_initialized {
+                return Ok(Some(store));
+            }
+            for id in enabled_network_ids {
+                if !store.applied_by_app_ids.iter().any(|item| item == id)
+                    && !store.pre_existing_ids.iter().any(|item| item == id)
+                {
+                    store.pre_existing_ids.push(id.clone());
+                }
+            }
+            store.pre_existing_ids.sort();
+            store.pre_existing_ids.dedup();
+            store.network_baseline_initialized = true;
+            save_baseline_to(path, &store)?;
+            Ok(Some(store))
+        }
+        JsonLoadOutcome::NotFound => Ok(None),
+        JsonLoadOutcome::Corrupted { backup_path, error } => {
+            Err(format_corrupt_baseline_error(backup_path.as_deref(), &error))
+        }
+        JsonLoadOutcome::IoError(err) => Err(format!(
+            "Не удалось прочитать baseline.json: {err}. Исходный снимок не перезаписан."
+        )),
+    }
+}
+
+pub fn merge_network_baseline(
+    enabled_network_ids: &[String],
+) -> Result<Option<BaselineStore>, String> {
+    let _guard = BASELINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    merge_network_baseline_at(&baseline_path(), enabled_network_ids)
 }
 
 pub fn add_applied_id(store: &mut BaselineStore, id: &str) {
@@ -263,6 +358,7 @@ pub fn mark_applied_by_app_at(path: &Path, id: &str) -> Result<(), String> {
             created_at: utc_now_iso(),
             pre_existing_ids: Vec::new(),
             applied_by_app_ids: Vec::new(),
+            network_baseline_initialized: false,
         },
         JsonLoadOutcome::Corrupted { backup_path, error } => {
             return Err(format_corrupt_baseline_error(backup_path.as_deref(), &error));
@@ -278,6 +374,7 @@ pub fn mark_applied_by_app_at(path: &Path, id: &str) -> Result<(), String> {
 }
 
 pub fn mark_applied_by_app(id: &str) -> Result<(), String> {
+    let _guard = BASELINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     mark_applied_by_app_at(&baseline_path(), id)
 }
 
@@ -298,6 +395,7 @@ pub fn unmark_applied_by_app_at(path: &Path, id: &str) -> Result<(), String> {
 }
 
 pub fn unmark_applied_by_app(id: &str) -> Result<(), String> {
+    let _guard = BASELINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     unmark_applied_by_app_at(&baseline_path(), id)
 }
 
@@ -506,6 +604,102 @@ mod tests {
             .expect_err("mark_applied_by_app must not overwrite corrupted baseline");
         assert!(mark_err.contains("повреждён"));
         assert_eq!(fs::read_to_string(&broken_path).unwrap(), broken_raw);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_network_baseline_migrates_legacy_file_once_and_preserves_existing() {
+        use super::{
+            mark_applied_by_app_at, merge_network_baseline_at, sync_baseline_with_scan_with_network_at,
+        };
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!(
+            "forceopti_net_baseline_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let legacy_path = dir.join("baseline.json");
+        fs::write(
+            &legacy_path,
+            r#"{
+              "created_at": "2026-12-20T10:00:00Z",
+              "pre_existing_ids": ["gaming_disable_gamedvr"],
+              "applied_by_app_ids": ["net_disable_nagle"]
+            }"#,
+        )
+        .unwrap();
+
+        // First merge should add pre-existing network tweaks that are NOT in applied_by_app_ids.
+        let merged = merge_network_baseline_at(
+            &legacy_path,
+            &[
+                "net_disable_nagle".to_string(),
+                "net_disable_throttling".to_string(),
+            ],
+        )
+        .expect("legacy merge must succeed")
+        .expect("baseline store exists");
+
+        assert!(merged.network_baseline_initialized);
+        assert!(merged
+            .pre_existing_ids
+            .contains(&"gaming_disable_gamedvr".to_string()));
+        assert!(merged
+            .pre_existing_ids
+            .contains(&"net_disable_throttling".to_string()));
+        assert!(
+            !merged
+                .pre_existing_ids
+                .contains(&"net_disable_nagle".to_string()),
+            "tweak already in applied_by_app_ids must not be reclassified as pre-existing"
+        );
+
+        // Second merge must be a no-op once network_baseline_initialized is true.
+        let second = merge_network_baseline_at(
+            &legacy_path,
+            &["net_disable_power_saving".to_string()],
+        )
+        .expect("second merge must succeed")
+        .expect("baseline store exists");
+        assert!(
+            !second
+                .pre_existing_ids
+                .contains(&"net_disable_power_saving".to_string()),
+            "subsequent scans must not mutate pre_existing_ids"
+        );
+
+        // Force reset refreshes both main and network pre_existing_ids and clears applied_by_app_ids.
+        mark_applied_by_app_at(&legacy_path, "net_disable_power_saving").unwrap();
+        let reset = sync_baseline_with_scan_with_network_at(
+            &legacy_path,
+            &[
+                "gaming_disable_gamedvr".to_string(),
+                "net_disable_power_saving".to_string(),
+            ],
+            true,
+            true,
+        )
+        .expect("force reset must succeed");
+        assert!(reset.network_baseline_initialized);
+        assert!(reset.applied_by_app_ids.is_empty());
+        assert_eq!(
+            reset.pre_existing_ids,
+            vec![
+                "gaming_disable_gamedvr".to_string(),
+                "net_disable_power_saving".to_string()
+            ]
+        );
+
+        // Missing file returns Ok(None) without creating an incomplete baseline.
+        let missing = dir.join("missing.json");
+        assert!(merge_network_baseline_at(&missing, &["net_disable_nagle".to_string()])
+            .unwrap()
+            .is_none());
+        assert!(!missing.exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

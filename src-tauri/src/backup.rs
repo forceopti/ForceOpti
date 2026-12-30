@@ -644,8 +644,8 @@ mod tests {
 
     #[test]
     fn backup_prefs_defaults_and_partial_json_parsing() {
-        assert_eq!(BackupPrefs::default().auto_backup_before_first_tweak, true);
-        assert_eq!(BackupPrefs::default().auto_backup_before_first_cleanup, true);
+        assert!(BackupPrefs::default().auto_backup_before_first_tweak);
+        assert!(BackupPrefs::default().auto_backup_before_first_cleanup);
         assert_eq!(BackupPrefs::default().last_auto_backup_at, None);
 
         let partial = parse_backup_prefs(r#"{"auto_backup_before_first_tweak":false}"#);

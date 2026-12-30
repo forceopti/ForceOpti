@@ -12,16 +12,24 @@ import {
 import type {
   ActionTweakResult,
   HardwareSpecs,
+  NetworkTweakItem,
   PresetProgress,
   TweakCategory,
   TweakWithStatus,
 } from "../types/contract";
 
+export type TweakCategoryFilter = "all" | TweakCategory;
+
 export interface TweaksViewProps {
   tweaks: TweakWithStatus[];
+  networkTweaks: NetworkTweakItem[];
   loading: boolean;
   verifying: boolean;
   busyIds: Set<string>;
+  anyNetworkBusy: boolean;
+  skippedSafeIds: Set<string>;
+  activeCategory: TweakCategoryFilter;
+  onSelectCategory: (category: TweakCategoryFilter) => void;
   isAdmin: boolean;
   hardware: HardwareSpecs | null;
   actionResults: Record<string, ActionTweakResult>;
@@ -35,14 +43,11 @@ export interface TweaksViewProps {
   onRefreshBaseline: () => void;
 }
 
-type CategoryFilter = "all" | TweakCategory;
-
-const FILTER_TABS: { id: CategoryFilter; label: string }[] = [
+const FILTER_TABS: { id: TweakCategoryFilter; label: string }[] = [
   { id: "all", label: "Все" },
   { id: "Power", label: "Power" },
   { id: "System", label: "System" },
   { id: "Gaming", label: "Gaming" },
-  { id: "Network", label: "Network" },
   { id: "Cleanup", label: "Cleanup" },
 ];
 
@@ -104,9 +109,14 @@ function getHardwareGuardWarning(
 
 export function TweaksView({
   tweaks,
+  networkTweaks,
   loading,
   verifying,
   busyIds,
+  anyNetworkBusy,
+  skippedSafeIds,
+  activeCategory,
+  onSelectCategory,
   isAdmin,
   hardware,
   actionResults,
@@ -119,7 +129,6 @@ export function TweaksView({
   onVerifyTweaks,
   onRefreshBaseline,
 }: TweaksViewProps) {
-  const [activeCategory, setActiveCategory] = useState<CategoryFilter>("all");
   const [query, setQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -149,15 +158,32 @@ export function TweaksView({
     [toggleTweaks]
   );
 
-  const revertableCount = useMemo(
-    () => toggleTweaks.filter((t) => t.enabled && t.applied_by_app).length,
+  const revertableCount = useMemo(() => {
+    const mainCount = toggleTweaks.filter(
+      (t) => t.enabled && t.applied_by_app && !t.is_pre_existing
+    ).length;
+    const netCount = networkTweaks.filter(
+      (t) => t.enabled && t.applied_by_app && !t.is_pre_existing
+    ).length;
+    return mainCount + netCount;
+  }, [networkTweaks, toggleTweaks]);
+
+  const actionCount = useMemo(
+    () => tweaks.filter((t) => t.kind === "action").length,
+    [tweaks]
+  );
+
+  const hasUncheckedToggles = useMemo(
+    () => toggleTweaks.length > 0 && toggleTweaks.some((t) => !t.status_checked),
     [toggleTweaks]
   );
 
   const pendingSafeCount = useMemo(
     () =>
-      toggleTweaks.filter((t) => t.risk === "safe" && !t.enabled).length,
-    [toggleTweaks]
+      toggleTweaks.filter(
+        (t) => t.risk === "safe" && !t.enabled && !skippedSafeIds.has(t.id)
+      ).length,
+    [skippedSafeIds, toggleTweaks]
   );
 
   const driftCount = useMemo(
@@ -179,7 +205,7 @@ export function TweaksView({
   }, [revertableCount, isBatchRunning]);
 
   const categoryCounts = useMemo(() => {
-    const counts: Record<CategoryFilter, number> = {
+    const counts: Record<TweakCategoryFilter, number> = {
       all: tweaks.length,
       Power: 0,
       System: 0,
@@ -270,10 +296,11 @@ export function TweaksView({
               Твики Windows
             </h1>
             <span
-              title={`Учитываются только переключаемые твики (${toggleTweaks.length} из ${tweaks.length}); разовые действия (${tweaks.length - toggleTweaks.length}) не имеют состояния вкл/выкл`}
+              title={`Переключаемые твики: ${appliedCount} из ${toggleTweaks.length}${actionCount > 0 ? `; разовые действия очистки: ${actionCount}` : ""}`}
               className="h-6 px-2.5 rounded-full bg-secondary-container text-on-secondary-container tabular-nums text-[11px] font-medium inline-flex items-center"
             >
-              {appliedCount} / {toggleTweaks.length} применено
+              {appliedCount} / {toggleTweaks.length} вкл
+              {actionCount > 0 ? ` · +${actionCount} действия` : ""}
             </span>
             {driftCount > 0 ? (
               <span className="h-6 px-2.5 rounded-full bg-error-container text-on-error-container tabular-nums text-[11px] font-medium inline-flex items-center">
@@ -307,11 +334,21 @@ export function TweaksView({
               isBatchRunning ||
               loading ||
               busyIds.size > 0 ||
+              hasUncheckedToggles ||
               pendingSafeCount === 0
+            }
+            title={
+              hasUncheckedToggles
+                ? "Требуется сканирование состояния твиков"
+                : undefined
             }
             className="h-9 px-4 rounded-full bg-primary text-on-primary hover:opacity-90 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity duration-150 disabled:opacity-40"
           >
-            <span>Применить Safe-пресет</span>
+            <span>
+              {hasUncheckedToggles
+                ? "Требуется сканирование"
+                : "Применить Safe-пресет"}
+            </span>
           </button>
 
           <button
@@ -321,9 +358,10 @@ export function TweaksView({
               isBatchRunning ||
               loading ||
               busyIds.size > 0 ||
+              anyNetworkBusy ||
               revertableCount === 0
             }
-            title="Откатить только твики, применённые через ForceOpti"
+            title="Откатить твики (включая сетевые), применённые через ForceOpti"
             className={[
               "h-9 px-4 rounded-full text-[12px] font-medium inline-flex items-center whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-40",
               confirmRevertAll
@@ -392,8 +430,8 @@ export function TweaksView({
       {!isAdmin ? (
         <div className="bg-error-container text-on-error-container rounded-[16px] px-4 py-2.5 flex items-center gap-2.5 text-[12px]">
           <span>
-            Режим пользователя. Для системных параметров HKLM и точки
-            восстановления требуются права администратора.
+            Режим пользователя: для системных параметров HKLM и точки
+            восстановления требуются права администратора
           </span>
         </div>
       ) : null}
@@ -412,7 +450,7 @@ export function TweaksView({
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
-                onClick={() => setActiveCategory(id)}
+                onClick={() => onSelectCategory(id)}
                 className={[
                   "h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150",
                   isSelected

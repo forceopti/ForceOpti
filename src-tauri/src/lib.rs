@@ -4,6 +4,7 @@ mod cleaner;
 mod diagnostics;
 mod hardware;
 mod models;
+mod network;
 mod nvidia;
 mod power_plan;
 mod powershell;
@@ -15,9 +16,10 @@ use tauri::{AppHandle, State};
 use crate::models::{
     AiConfig, AiConnectionTestResult, AiPowerPlanProposal, AiProviderPreset,
     AnalyzeProcessesResult, BackupPrefs, BackupStatus, CleanerMode, CommandResult, CpuTopology,
-    HardwareSpecs, KillProcessTarget, KillProcessesResult, NvidiaActionResult,
-    NvidiaAppPowerActionResult, NvidiaAppPowerMode, NvidiaStatus, PowerPlanGoal, PowerPlanState,
-    RestorePointResult, SystemDiagnostics, SystemStats, TweakWithStatus, UiPrefs,
+    HardwareSpecs, KillProcessTarget, KillProcessesResult, NetworkOverview, NetworkPingReport,
+    NvidiaActionResult, NvidiaAppPowerActionResult, NvidiaAppPowerMode, NvidiaStatus,
+    PowerPlanGoal, PowerPlanState, RestorePointResult, SystemDiagnostics, SystemStats,
+    TweakWithStatus, UiPrefs,
 };
 use crate::system::AppState;
 
@@ -230,6 +232,11 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_data_dir() -> Result<String, String> {
+    system::open_data_dir()
+}
+
+#[tauri::command]
 async fn get_hardware_specs(force_refresh: bool) -> Result<HardwareSpecs, String> {
     tauri::async_runtime::spawn_blocking(move || hardware::get_hardware_specs(force_refresh))
         .await
@@ -292,6 +299,74 @@ fn get_ai_power_plan_state() -> Option<PowerPlanState> {
 }
 
 #[tauri::command]
+async fn get_network_overview() -> Result<NetworkOverview, String> {
+    tauri::async_runtime::spawn_blocking(network::get_network_overview)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи get_network_overview: {err}"))?
+}
+
+#[tauri::command]
+async fn run_network_ping_test() -> Result<NetworkPingReport, String> {
+    tauri::async_runtime::spawn_blocking(network::run_network_ping_test)
+        .await
+        .map_err(|err| format!("Ошибка фоновой задачи run_network_ping_test: {err}"))?
+}
+
+#[tauri::command]
+async fn apply_network_tweak(id: String) -> CommandResult {
+    match tauri::async_runtime::spawn_blocking(move || network::apply_network_tweak(&id)).await {
+        Ok(res) => res,
+        Err(err) => CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: format!("Ошибка фоновой задачи apply_network_tweak: {err}"),
+            executed_cmd: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
+async fn revert_network_tweak(id: String) -> CommandResult {
+    match tauri::async_runtime::spawn_blocking(move || network::revert_network_tweak(&id)).await {
+        Ok(res) => res,
+        Err(err) => CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: format!("Ошибка фоновой задачи revert_network_tweak: {err}"),
+            executed_cmd: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
+async fn flush_network_dns() -> CommandResult {
+    match tauri::async_runtime::spawn_blocking(network::flush_network_dns).await {
+        Ok(res) => res,
+        Err(err) => CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: format!("Ошибка фоновой задачи flush_network_dns: {err}"),
+            executed_cmd: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
+async fn set_network_dns_preset(preset: String) -> CommandResult {
+    match tauri::async_runtime::spawn_blocking(move || network::set_network_dns_preset(&preset))
+        .await
+    {
+        Ok(res) => res,
+        Err(err) => CommandResult {
+            success: false,
+            stdout: String::new(),
+            stderr: format!("Ошибка фоновой задачи set_network_dns_preset: {err}"),
+            executed_cmd: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
 fn get_ui_prefs() -> UiPrefs {
     baseline::load_ui_prefs()
 }
@@ -331,6 +406,7 @@ pub fn run() {
             test_ai_connection,
             fetch_provider_models,
             open_external_url,
+            open_data_dir,
             analyze_processes,
             kill_selected_processes,
             get_hardware_specs,
@@ -342,6 +418,12 @@ pub fn run() {
             apply_ai_power_plan,
             revert_ai_power_plan,
             get_ai_power_plan_state,
+            get_network_overview,
+            run_network_ping_test,
+            apply_network_tweak,
+            revert_network_tweak,
+            flush_network_dns,
+            set_network_dns_preset,
             get_ui_prefs,
             save_ui_prefs
         ])

@@ -293,3 +293,48 @@
 *::-webkit-scrollbar-thumb:hover {
   background-color: var(--md-scrollbar-thumb-hover);
 }
+
+/* Subtle winter accents (only active when winter theme is enabled) */
+.fo-winter-header-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 16px;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(184, 198, 254, 0) 4%,
+      rgba(184, 198, 254, 0.42) 50%,
+      rgba(184, 198, 254, 0) 96%
+    ) top / 100% 1px no-repeat,
+    linear-gradient(
+      180deg,
+      rgba(184, 198, 254, 0.13) 0%,
+      rgba(184, 198, 254, 0) 100%
+    );
+}
+
+[data-theme="light"] .fo-winter-header-glow {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(104, 128, 224, 0) 4%,
+      rgba(104, 128, 224, 0.36) 50%,
+      rgba(104, 128, 224, 0) 96%
+    ) top / 100% 1px no-repeat,
+    linear-gradient(
+      180deg,
+      rgba(184, 198, 254, 0.24) 0%,
+      rgba(184, 198, 254, 0) 100%
+    );
+}
+
+.fo-winter-frost-icon {
+  color: #b8c6fe;
+}
+
+[data-theme="light"] .fo-winter-frost-icon {
+  color: #4f63b6;
+}

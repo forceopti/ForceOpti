@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FolderOpen,
   Gamepad2,
@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   Zap,
 } from "lucide-react";
+import { GpuIcon } from "./icons/GpuIcon";
 import type { NvidiaAppPowerMode, NvidiaStatus } from "../types/contract";
 
 export interface NvidiaViewProps {
@@ -55,25 +56,22 @@ const APP_POWER_OPTIONS: { value: string; label: string }[] = [
   { value: "prefer_max", label: "Prefer Max Performance" },
 ];
 
-function GpuBadgeIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.85"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="6" width="18" height="12" rx="2" />
-      <circle cx="9" cy="12" r="2.5" />
-      <circle cx="16" cy="12" r="2.5" />
-      <path d="M7 18v2M12 18v2M17 18v2" />
-    </svg>
-  );
+const NVIDIA_UNAVAILABLE_HEADING = "Видеокарта NVIDIA не обнаружена";
+const NVIDIA_GENERIC_MISSING_MESSAGES = new Set([
+  "видеокарта nvidia не обнаружена",
+  "видеокарта nvidia или nvapi64.dll не обнаружены",
+]);
+
+function getExtraUnavailableDetail(
+  statusMessage?: string | null
+): string | null {
+  const raw = statusMessage?.trim();
+  if (!raw) return null;
+  const normalized = raw.replace(/[.]+$/, "").trim().toLowerCase();
+  if (NVIDIA_GENERIC_MISSING_MESSAGES.has(normalized)) {
+    return null;
+  }
+  return raw;
 }
 
 export function NvidiaView({
@@ -97,6 +95,7 @@ export function NvidiaView({
   const [exeInput, setExeInput] = useState(appExeName);
   const [selectedFullPath, setSelectedFullPath] = useState<string | null>(null);
   const [pickingExe, setPickingExe] = useState(false);
+  const pickingExeRef = useRef(false);
 
   useEffect(() => {
     setExeInput((prev) => {
@@ -121,7 +120,8 @@ export function NvidiaView({
   };
 
   const handleBrowseExe = async () => {
-    if (pickingExe || appPowerLoading || appPowerBusy) return;
+    if (pickingExeRef.current || appPowerLoading || appPowerBusy) return;
+    pickingExeRef.current = true;
     setPickingExe(true);
     try {
       const picked = await onPickGameExe();
@@ -131,11 +131,15 @@ export function NvidiaView({
         onSelectAppExe(extractExeFileName(picked));
       }
     } finally {
+      pickingExeRef.current = false;
       setPickingExe(false);
     }
   };
 
   const shortExeTitle = extractExeFileName(appPowerMode?.exe_name ?? appExeName);
+  const extraUnavailableDetail = getExtraUnavailableDetail(
+    status?.status_message
+  );
 
   return (
     <div className="p-5 space-y-4 max-w-[1440px] mx-auto">
@@ -241,12 +245,18 @@ export function NvidiaView({
             </span>
             <div className="space-y-1 min-w-0">
               <h2 className="text-[15px] font-semibold text-on-surface">
-                Видеокарта NVIDIA или nvapi64.dll не обнаружены
+                {NVIDIA_UNAVAILABLE_HEADING}
               </h2>
               <p className="text-[12px] text-on-surface-variant leading-relaxed">
-                {status?.status_message ||
-                  "На этом ПК не найдена поддерживаемая видеокарта NVIDIA с установленным драйвером. Остальные разделы ForceOpti работают в штатном режиме."}
+                Этот раздел работает только на видеокартах NVIDIA с
+                установленным драйвером (nvapi64.dll). Если у вас AMD или Intel
+                — просто пропустите эту вкладку
               </p>
+              {extraUnavailableDetail ? (
+                <p className="text-[11px] text-on-surface-variant/80 leading-relaxed break-words">
+                  {extraUnavailableDetail}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -458,7 +468,7 @@ export function NvidiaView({
                         aria-hidden="true"
                         className="w-8 h-8 rounded-[12px] bg-sticker-amber-bg text-sticker-amber-fg inline-flex items-center justify-center shrink-0"
                       >
-                        <GpuBadgeIcon />
+                        <GpuIcon />
                       </span>
                       <h2 className="text-[14px] font-semibold text-on-surface">
                         {item.title}

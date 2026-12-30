@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -159,6 +159,27 @@ export function ApiConfigModal({
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
 
+  const savingConfigRef = useRef(false);
+  const testingConnectionRef = useRef(false);
+  const fetchingModelsRef = useRef(false);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open && savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+  }, [open]);
+
   const resetTestStatus = () => {
     setTestResult(null);
     setShowTestDetails(false);
@@ -295,34 +316,45 @@ export function ApiConfigModal({
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingConfig) return;
+    if (savingConfigRef.current) return;
+    savingConfigRef.current = true;
     setSavingConfig(true);
     setConfigSaved(false);
     try {
       const ok = await onSaveAiConfig(buildDraftConfig());
       if (ok) {
         setConfigSaved(true);
-        window.setTimeout(() => setConfigSaved(false), 2000);
+        if (savedTimerRef.current !== null) {
+          window.clearTimeout(savedTimerRef.current);
+        }
+        savedTimerRef.current = window.setTimeout(() => {
+          setConfigSaved(false);
+          savedTimerRef.current = null;
+        }, 2000);
       }
     } finally {
+      savingConfigRef.current = false;
       setSavingConfig(false);
     }
   };
 
   const handleTest = async () => {
-    if (testingConnection) return;
+    if (testingConnectionRef.current) return;
+    testingConnectionRef.current = true;
     setTestingConnection(true);
     resetTestStatus();
     try {
       const res = await onTestConnection(buildDraftConfig());
       setTestResult(res);
     } finally {
+      testingConnectionRef.current = false;
       setTestingConnection(false);
     }
   };
 
   const handleFetchModels = async () => {
-    if (fetchingModels) return;
+    if (fetchingModelsRef.current) return;
+    fetchingModelsRef.current = true;
     setFetchingModels(true);
     setFetchModelsError(null);
     try {
@@ -351,6 +383,7 @@ export function ApiConfigModal({
         error instanceof Error ? error.message : String(error)
       );
     } finally {
+      fetchingModelsRef.current = false;
       setFetchingModels(false);
     }
   };

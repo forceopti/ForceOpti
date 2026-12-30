@@ -175,15 +175,29 @@ fn get_tweaks_with_status_inner(force_reset_baseline: bool) -> Result<Vec<TweakW
             .collect());
     }
 
-    let enabled_toggle_ids: Vec<String> = definitions
+    let mut enabled_toggle_ids: Vec<String> = definitions
         .iter()
         .filter(|t| t.kind == TweakKind::Toggle)
         .filter(|t| status_map.get(&t.id).is_some_and(|s| s.ok && s.enabled))
         .map(|t| t.id.clone())
         .collect();
 
-    let baseline_store =
-        baseline::sync_baseline_with_scan(&enabled_toggle_ids, force_reset_baseline)?;
+    let baseline_store = if force_reset_baseline || baseline::needs_baseline_creation() {
+        let network_initialized = match crate::network::check_enabled_network_tweak_ids() {
+            Ok(net_ids) => {
+                enabled_toggle_ids.extend(net_ids);
+                true
+            }
+            Err(_) => false,
+        };
+        baseline::sync_baseline_with_scan_with_network(
+            &enabled_toggle_ids,
+            network_initialized,
+            force_reset_baseline,
+        )?
+    } else {
+        baseline::sync_baseline_with_scan(&enabled_toggle_ids, false)?
+    };
 
     Ok(definitions
         .into_iter()
@@ -377,24 +391,17 @@ mod tests {
     #[test]
     fn tweaks_json_is_valid_and_complete() {
         let tweaks = load_tweaks().expect("tweaks.json must parse cleanly");
-        assert!(
-            tweaks.len() >= 29,
-            "expected at least 29 tweaks, got {}",
-            tweaks.len()
-        );
-        assert_eq!(tweaks.len(), 29, "expected exactly 29 tweaks");
+        assert_eq!(tweaks.len(), 26, "expected exactly 26 tweaks after moving network tweaks to Network tab");
 
         let mut ids = HashSet::new();
         let mut has_power = false;
         let mut has_system = false;
         let mut has_gaming = false;
-        let mut has_network = false;
         let mut has_cleanup = false;
 
         let action_ids: HashSet<&str> = [
             "cleanup_temp_and_dx_cache",
             "cleanup_gpu_shader_cache",
-            "network_flush_dns",
         ]
         .into_iter()
         .collect();
@@ -435,7 +442,7 @@ mod tests {
                 TweakCategory::Power => has_power = true,
                 TweakCategory::System => has_system = true,
                 TweakCategory::Gaming => has_gaming = true,
-                TweakCategory::Network => has_network = true,
+                TweakCategory::Network => {}
                 TweakCategory::Cleanup => has_cleanup = true,
             }
 
@@ -459,7 +466,6 @@ mod tests {
         assert!(has_power, "Power category missing");
         assert!(has_system, "System category missing");
         assert!(has_gaming, "Gaming category missing");
-        assert!(has_network, "Network category missing");
         assert!(has_cleanup, "Cleanup category missing");
 
         #[cfg(windows)]
@@ -525,13 +531,10 @@ mod tests {
         );
 
         assert!(
-            by_id["gaming_network_throttling"]
-                .check_cmd
-                .contains("NetworkThrottlingIndex")
-                && by_id["gaming_network_throttling"]
-                    .check_cmd
-                    .contains("SystemResponsiveness"),
-            "gaming_network_throttling.check_cmd must verify both NetworkThrottlingIndex and SystemResponsiveness"
+            !by_id.contains_key("gaming_network_throttling")
+                && !by_id.contains_key("network_disable_eee")
+                && !by_id.contains_key("network_flush_dns"),
+            "network tweaks must live exclusively in network.rs without duplicates in tweaks.json"
         );
 
         let mmcss = by_id["gaming_mmcss_priority"];
@@ -550,18 +553,6 @@ mod tests {
             "gaming_disable_mouse_accel.check_cmd must verify all 3 mouse values"
         );
 
-        let eee = by_id["network_disable_eee"];
-        for cmd in [&eee.apply_cmd, &eee.revert_cmd, &eee.check_cmd] {
-            assert!(
-                cmd.contains("EEELinkAdvertisement") && cmd.contains("AdvancedEEE"),
-                "network_disable_eee must match Intel/Realtek EEE keywords"
-            );
-        }
-        assert!(
-            eee.apply_cmd.contains("FORCEOPTI_SKIP:"),
-            "network_disable_eee.apply_cmd must emit FORCEOPTI_SKIP: when EEE is unsupported"
-        );
-
         for id in ["cleanup_temp_and_dx_cache", "cleanup_gpu_shader_cache"] {
             let cmd = &by_id[id].apply_cmd;
             assert!(
@@ -571,6 +562,13 @@ mod tests {
                 "{id}.apply_cmd must use -LiteralPath for paths with brackets"
             );
         }
+
+        assert!(
+            by_id["system_disable_bloat_services"]
+                .check_cmd
+                .contains("$found.Count -eq 0"),
+            "system_disable_bloat_services.check_cmd must report satisfied when target bloat services do not exist"
+        );
 
         for id in [
             "system_disable_sysmain",
@@ -589,7 +587,6 @@ mod tests {
             "gaming_disable_fso",
             "gaming_disable_mpo",
             "gaming_mmcss_priority",
-            "gaming_network_throttling",
             "gaming_enable_hags",
             "power_high_performance",
         ] {

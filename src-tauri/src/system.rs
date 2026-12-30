@@ -138,13 +138,22 @@ pub fn launch_elevated_self() -> Result<(), String> {
     Err("Перезапуск с правами администратора поддерживается только в Windows.".to_string())
 }
 
-pub fn open_external_url(url: &str) -> Result<(), String> {
+pub fn validate_external_url(url: &str) -> Result<&str, String> {
+    if url.chars().any(|c| c.is_control()) {
+        return Err("Разрешены только корректные HTTPS-ссылки.".to_string());
+    }
     let trimmed = url.trim();
     if !trimmed.starts_with("https://")
-        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+        || trimmed.len() <= "https://".len()
+        || trimmed.chars().any(|c| c.is_whitespace())
     {
         return Err("Разрешены только корректные HTTPS-ссылки.".to_string());
     }
+    Ok(trimmed)
+}
+
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    let trimmed = validate_external_url(url)?;
 
     #[cfg(windows)]
     {
@@ -176,5 +185,77 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         Err("Открытие внешних ссылок поддерживается только в Windows.".to_string())
+    }
+}
+
+pub fn open_data_dir() -> Result<String, String> {
+    let dir = crate::baseline::app_data_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|err| format!("Не удалось подготовить папку данных ForceOpti: {err}"))?;
+
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+
+        let verb_w = to_wide_null(OsStr::new("open"));
+        let dir_w = to_wide_null(dir.as_os_str());
+        const SW_SHOWNORMAL: i32 = 1;
+
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb_w.as_ptr(),
+                dir_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+
+        let code = result as isize;
+        if code <= 32 {
+            return Err(format!(
+                "Не удалось открыть папку данных в Проводнике (код ShellExecuteW: {code})."
+            ));
+        }
+        Ok(dir.to_string_lossy().to_string())
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("Открытие папки данных поддерживается только в Windows.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn validate_external_url_allows_project_https_and_rejects_unsafe_schemes() {
+        for ok_url in [
+            "https://forceopti.github.io/#guides",
+            "https://t.me/Crystif",
+            "https://t.me/forceopti",
+            "https://github.com/forceopti/ForceOpti",
+        ] {
+            assert_eq!(validate_external_url(ok_url).unwrap(), ok_url);
+        }
+
+        for bad_url in [
+            "",
+            "https://",
+            "http://forceopti.github.io",
+            "file:///C:/Windows/System32/cmd.exe",
+            "javascript:alert(1)",
+            "https://t.me/forceopti --flag",
+            "https://t.me/forceopti\n",
+        ] {
+            assert!(
+                validate_external_url(bad_url).is_err(),
+                "url must be rejected: {bad_url:?}"
+            );
+        }
     }
 }

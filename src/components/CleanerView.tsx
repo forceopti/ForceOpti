@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Cpu, Loader2 } from "lucide-react";
+import { normalizeModelId } from "../lib/modelFilter";
 import type {
   AiConfig,
   AiProviderPreset,
@@ -24,10 +25,6 @@ export interface CleanerViewProps {
   onToggleSelectAll: () => void;
   onAnalyze: () => void;
   onKillSelected: () => Promise<KillProcessesResult | null>;
-}
-
-function formatModelName(raw: string): string {
-  return raw.trim().replace(/^models\//i, "");
 }
 
 const WHITELIST_CATEGORIES = [
@@ -81,8 +78,8 @@ export function CleanerView({
   const isKeyMissing =
     activePreset.requires_key && aiConfig.api_key.trim().length === 0;
   const displayModel =
-    formatModelName(aiConfig.model) ||
-    formatModelName(activePreset.default_model) ||
+    normalizeModelId(aiConfig.model) ||
+    normalizeModelId(activePreset.default_model) ||
     "Модель не выбрана";
 
   const handleModeSwitch = (nextMode: CleanerMode) => {

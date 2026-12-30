@@ -902,6 +902,8 @@ mod ffi {
         }
     }
 
+    type FoundAppProfile = (*mut c_void, Option<String>);
+
     pub struct DrsSession<'a> {
         lib: &'a NvApiLib,
         session: *mut c_void,
@@ -1086,7 +1088,7 @@ mod ffi {
         pub fn find_application_by_name(
             &self,
             exe_name: &str,
-        ) -> Result<Option<(*mut c_void, Option<String>)>, (i32, String)> {
+        ) -> Result<Option<FoundAppProfile>, (i32, String)> {
             let app_name_w = super::encode_utf16_fixed(exe_name);
             let mut app: NvDrsApplicationV1 = unsafe { zeroed() };
             app.version = NVDRS_APPLICATION_VER_V1;
@@ -1252,14 +1254,11 @@ fn ensure_app_baseline_saved(
         }
     };
     let key = exe_name.trim().to_lowercase();
-    if !baseline.app_profiles.contains_key(&key) {
-        baseline.app_profiles.insert(
-            key,
-            NvidiaAppBaselineEntry {
-                profile_existed,
-                power_management: current_override_dword,
-            },
-        );
+    if let std::collections::hash_map::Entry::Vacant(entry) = baseline.app_profiles.entry(key) {
+        entry.insert(NvidiaAppBaselineEntry {
+            profile_existed,
+            power_management: current_override_dword,
+        });
         save_nvidia_baseline(&baseline)?;
     }
     Ok(())
